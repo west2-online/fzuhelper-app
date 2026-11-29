@@ -234,6 +234,7 @@ __attribute__((noinline)) void enforceStartup(JNIEnv* env) {
                 requireRuntime(env, flags != nullptr);
                 const auto value = env->GetIntField(appInfo, flags);
                 requireRuntime(env, true);
+                // 检查 FLAG_DEBUGGABLE
                 if ((value & 2) != 0) reject(env, Failure::Debuggable);
                 state = 0x59dc27u ^ kFlowKey;
                 break;
