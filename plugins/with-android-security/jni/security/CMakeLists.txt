@@ -1,0 +1,16 @@
+cmake_minimum_required(VERSION 3.22.1)
+project(fzuhelper_security)
+
+if(NOT CMAKE_BUILD_TYPE STREQUAL "Debug" AND NOT FZU_SECURITY_CERTIFICATES)
+    message(FATAL_ERROR "Android security needs a release signing certificate. Configure the release keystore or ANDROID_SIGNING_CERT_SHA256.")
+endif()
+if(NOT FZU_SECURITY_PACKAGE)
+    message(FATAL_ERROR "Android security needs the application ID.")
+endif()
+
+configure_file(security_config.h.in security_config.h @ONLY)
+add_library(fzuhelper_security SHARED security.cpp)
+target_include_directories(fzuhelper_security PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
+target_compile_features(fzuhelper_security PRIVATE cxx_std_17)
+target_compile_options(fzuhelper_security PRIVATE -Wall -Wextra -Werror -fvisibility=hidden -fstack-protector-strong)
+target_link_options(fzuhelper_security PRIVATE -Wl,-z,relro,-z,now -Wl,-z,max-page-size=16384)
