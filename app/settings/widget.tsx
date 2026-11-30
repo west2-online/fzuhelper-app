@@ -27,7 +27,7 @@ export default function WidgetPage() {
       if (result === 1) {
         toast.success('添加小部件成功，请回到桌面查看');
       } else if (result === 0) {
-        toast.error('添加小部件未成功，可通过下方链接查看解决方案');
+        toast.error('添加小部件未成功，请重试或通过下方链接查看解决方案');
       } else if (result === 2) {
         // 不支持一键添加，展示手动添加向导
         showGuide();
