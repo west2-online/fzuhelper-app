@@ -7,6 +7,8 @@ namespace fzu {
 template <std::size_t Size>
 struct DecodedString {
     char bytes[Size]{};
+    static constexpr std::size_t text_size = Size-1;
+    static constexpr std::size_t size = Size;
     const char* get() const { return bytes; }
 };
 

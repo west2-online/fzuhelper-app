@@ -115,7 +115,7 @@ bool trustedCertificate(JNIEnv* env, jobject signature) {
     requireRuntime(env);
     const auto digest = fzu::sha256(certificate);
     auto pins = FZU_TEXT(kTrustedCertificates);
-    const auto length = std::strlen(pins.get());
+    const auto length = pins.text_size;
     bool trusted = false;
     for (std::size_t offset = 0; offset + 64 <= length; offset += 65) {
         unsigned mismatch = 0;
