@@ -16,7 +16,7 @@ import {
   EXAM_ROOM_KEY,
   IOS_APP_GROUP,
 } from '@/lib/constants';
-import { DEFAULT_COURSE_COLOR_SCHEME } from '@/lib/palettes';
+import { coursePalettes, DEFAULT_COURSE_COLOR_SCHEME } from '@/lib/palettes';
 import { setWidgetData } from '@/modules/native-widget';
 import { MergedExamData } from '@/types/academic';
 import type { PartiallyOptional } from '@/types/utils';
@@ -289,17 +289,6 @@ export class CourseCache {
     this.semester = result.semester ?? '';
     this.cachedDigest = result.courseDigest;
     this.cachedData = result.courseData;
-    const days = Object.values(this.cachedData ?? {});
-    if (days.some(([course]) => typeof course?.color === 'string')) {
-      // 已发布版本的课程缓存仍可离线使用，按课名重新分配色号。
-      const allocateColor = createCourseColorAllocator();
-      for (const courses of days) {
-        for (const course of courses) {
-          const name = course.adjust ? course.name.replace(/^\[调课\]\s*/, '') : course.name;
-          course.color = allocateColor(name);
-        }
-      }
-    }
     this.cachedExamDigest = result.examDigest;
     this.cachedExamData = result.examData;
     this.cachedCustomData = result.customData;
@@ -307,6 +296,25 @@ export class CourseCache {
     this.priorityCounter = result.priorityCounter;
     this.lastCourseUpdateTime = result.lastCourseUpdateTime;
     this.lastExamUpdateTime = result.lastExamUpdateTime;
+
+    const classicColors: readonly string[] = coursePalettes.old.colors;
+    let migrated = false;
+    for (const courses of Object.values(this.cachedData ?? {})) {
+      for (const course of courses) {
+        const storedColor: unknown = course.color;
+        if (typeof storedColor !== 'string') continue;
+        // 旧版使用经典色板的十六进制值，色板用尽时的黑色回退到首色。
+        course.color = Math.max(0, classicColors.indexOf(storedColor.toUpperCase()));
+        migrated = true;
+      }
+    }
+    if (migrated) {
+      try {
+        await AsyncStorage.mergeItem(COURSE_CURRENT_CACHE_KEY, JSON.stringify({ courseData: this.cachedData }));
+      } catch (error) {
+        console.error('保存迁移后的课程色号失败', error);
+      }
+    }
     console.log('Loaded cached course data.');
   }
 
@@ -934,8 +942,14 @@ export const getCourseSetting = async (): Promise<CourseSetting> => {
   const settingJson = await AsyncStorage.getItem(COURSE_SETTINGS_KEY);
 
   // 始终做合并操作，避免因用户未调整设置/后期有新设置加入而JSON中尚不存在，导致没有默认值
-  const setting = settingJson ? (JSON.parse(settingJson) as Partial<CourseSetting>) : {};
-  return { ...defaultCourseSetting, ...setting };
+  const setting = {
+    ...defaultCourseSetting,
+    ...(settingJson ? (JSON.parse(settingJson) as Partial<CourseSetting>) : {}),
+  };
+  if (!Object.keys(coursePalettes).includes(setting.colorScheme)) {
+    setting.colorScheme = DEFAULT_COURSE_COLOR_SCHEME;
+  }
+  return setting;
 };
 
 /**
