@@ -1,27 +1,37 @@
+import { ResultEnum } from '@/api/enum';
+import { postApiV1UserAccountDeletionRequests } from '@/api/generate/zhanghaozhuxiao';
 import { CommonSettingsManager } from '@/lib/common-settings';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import dayjs from 'dayjs';
+import utc from 'dayjs/plugin/utc';
 import * as FileSystem from 'expo-file-system/legacy';
 import { Link, Stack } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Alert, Linking, Platform } from 'react-native';
 import { ScrollView } from 'react-native-gesture-handler';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { toast } from 'sonner-native';
 
 import LabelEntry from '@/components/label-entry';
+import { LoadingDialog } from '@/components/loading';
 import PageContainer from '@/components/page-container';
 import { Text } from '@/components/ui/text';
 
 import LabelSwitch from '@/components/label-switch';
 import { useRedirectWithoutHistory } from '@/hooks/useRedirectWithoutHistory';
+import { DATETIME_SECOND_FORMAT } from '@/lib/constants';
 import { SSOlogoutAndCleanData } from '@/lib/sso';
 import { logoutUser } from '@/lib/user';
 import { getWebViewHref } from '@/lib/webview';
 import { getReleaseChannel, storeReleaseChannel } from '@/utils/android-update';
 
+dayjs.extend(utc);
+
 export default function SettingPage() {
   const redirect = useRedirectWithoutHistory();
   const [releaseChannel, setReleaseChannel] = useState<string | null>('release'); // (仅 Android) 发布渠道
+  const [isSubmittingDeletion, setIsSubmittingDeletion] = useState(false);
+  const deletionInProgress = useRef(false);
 
   // 清除数据
   const handleClearData = () => {
@@ -49,7 +59,17 @@ export default function SettingPage() {
       },
     ]);
   };
-  // 登出
+  const logoutAll = async () => {
+    try {
+      await logoutUser();
+      await SSOlogoutAndCleanData();
+      redirect('/(guest)');
+    } catch (error) {
+      console.error('Error clearing storage:', error);
+      Alert.alert('清理用户数据失败', '无法清理用户数据');
+    }
+  };
+
   const handleLogout = () => {
     Alert.alert('确认退出', '确认要退出登录吗？（含教务系统、统一身份认证等全部登录内容）', [
       {
@@ -59,15 +79,63 @@ export default function SettingPage() {
       {
         text: '退出',
         style: 'destructive',
-        onPress: async () => {
-          try {
-            await logoutUser();
-            await SSOlogoutAndCleanData();
-            redirect('/(guest)');
-          } catch (error) {
-            console.error('Error clearing storage:', error);
-            Alert.alert('清理用户数据失败', '无法清理用户数据');
-          }
+        onPress: logoutAll,
+      },
+    ]);
+  };
+
+  const submitAccountDeletion = async () => {
+    if (deletionInProgress.current) return;
+    deletionInProgress.current = true;
+    setIsSubmittingDeletion(true);
+
+    try {
+      const { data } = await postApiV1UserAccountDeletionRequests();
+      if (data?.code !== ResultEnum.SuccessCode) {
+        throw new Error('Unexpected account deletion response');
+      }
+
+      const cooldownEndsAt = data.data?.cooldown_ends_at;
+      const deadline =
+        typeof cooldownEndsAt === 'number' && cooldownEndsAt > 0 ? dayjs(cooldownEndsAt).utcOffset(8) : null;
+      const deadlineMessage = deadline?.isValid()
+        ? `冷静期截止时间为北京时间 ${deadline.format(DATETIME_SECOND_FORMAT)}。`
+        : '暂时无法显示冷静期截止时间。';
+
+      Alert.alert(
+        '注销申请已提交',
+        `${deadlineMessage}\n\n冷静期内重新登录会自动撤销申请。`,
+        [
+          {
+            text: '确定并退出登录',
+            onPress: async () => {
+              await logoutAll();
+              deletionInProgress.current = false;
+            },
+          },
+        ],
+        { cancelable: false },
+      );
+    } catch {
+      deletionInProgress.current = false;
+      Alert.alert('无法确认注销申请是否提交成功', '请稍后重试。');
+    } finally {
+      setIsSubmittingDeletion(false);
+    }
+  };
+
+  const handleAccountDeletion = () => {
+    if (deletionInProgress.current) return;
+
+    Alert.alert('注销账号', '申请注销当前福uu账号后，将进入冷静期。冷静期内重新登录福uu会撤销此次申请。', [
+      { text: '取消', style: 'cancel' },
+      {
+        text: '继续',
+        onPress: () => {
+          Alert.alert('确认注销', '确定提交注销申请吗？申请提交成功后，你将退出登录。', [
+            { text: '取消', style: 'cancel' },
+            { text: '提交注销申请', style: 'destructive', onPress: submitAccountDeletion },
+          ]);
         },
       },
     ]);
@@ -180,6 +248,7 @@ export default function SettingPage() {
             >
               <LabelEntry leftText="第三方信息共享清单" />
             </Link>
+            <LabelEntry leftText="注销账号" onPress={handleAccountDeletion} disabled={isSubmittingDeletion} />
 
             {/* <Text className="mb-2 mt-4 text-sm text-text-secondary">Developer</Text> */}
             {/* <LabelEntry leftText="开发者工具" onPress={() => router.push('/devtools')} /> */}
@@ -203,6 +272,7 @@ export default function SettingPage() {
           </SafeAreaView>
         </ScrollView>
       </PageContainer>
+      <LoadingDialog open={isSubmittingDeletion} message="正在提交注销申请…" />
     </>
   );
 }
