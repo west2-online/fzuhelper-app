@@ -1,7 +1,7 @@
 import java.security.KeyStore
 import java.security.MessageDigest
 
-// Keep React Native's appmodules target and add a separate security library.
+// 保留 React Native 的 appmodules 目标，另外添加独立的安全库。
 android.externalNativeBuild.cmake.path = file('src/main/jni/CMakeLists.txt')
 
 androidComponents.finalizeDsl { extension ->
@@ -14,8 +14,7 @@ androidComponents.finalizeDsl { extension ->
             throw new GradleException('ANDROID_SIGNING_CERT_SHA256 must contain comma-separated SHA-256 certificate fingerprints.')
         }
     } else {
-        // CI already supplies this signingConfig. Pin the build-time certificate,
-        // never a certificate obtained from the installed APK at runtime.
+        // CI 已提供此 signingConfig，使用构建时的证书作为可信证书，
         def signing = release.signingConfig
         def signingFile = signing == null ? null : signing.storeFile
         if (signingFile != null && signingFile.isFile() && signing.storePassword && signing.keyAlias) {
@@ -30,4 +29,6 @@ androidComponents.finalizeDsl { extension ->
     }
     release.externalNativeBuild.cmake.arguments.add("-DFZU_SECURITY_CERTIFICATES=${fingerprints.join(',')}")
     extension.defaultConfig.externalNativeBuild.cmake.arguments.add("-DFZU_SECURITY_PACKAGE=${extension.defaultConfig.applicationId}")
+    def compileCommandsDir = layout.buildDirectory.dir('compile-commands').get().asFile.absolutePath.replace('\\', '/')
+    extension.defaultConfig.externalNativeBuild.cmake.arguments.add("-DFZU_SECURITY_COMPILE_COMMANDS_DIR=${compileCommandsDir}")
 }

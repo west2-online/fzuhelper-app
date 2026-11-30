@@ -38,10 +38,10 @@ template <std::uint32_t Seed, std::size_t Size>
 constexpr auto encode(const char (&text)[Size]) {
     return EncodedString<Size, Seed>(text);
 }
-}  // namespace fzu
+}  // fzu 命名空间
 
-// The literal is consumed by constant evaluation; only encoded bytes are stored.
+// 字符串字面量在编译期求值，最终仅存储编码后的字节。
 #define FZU_TEXT(text) ([] { \
-    static constexpr auto encoded = fzu::encode<kFlowKey ^ (__LINE__ * 0x45d9f3bu)>(text); \
+    static constexpr auto encoded = fzu::encode<kStringKey ^ (__LINE__ * 0x45d9f3bu)>(text); \
     return encoded.decode(); \
 }())

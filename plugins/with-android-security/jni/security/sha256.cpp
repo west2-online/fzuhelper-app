@@ -44,7 +44,7 @@ void compress(std::array<std::uint32_t, 8>& hash, const std::uint8_t* block) {
     hash[0] += a; hash[1] += b; hash[2] += c; hash[3] += d;
     hash[4] += e; hash[5] += f; hash[6] += g; hash[7] += h;
 }
-}  // namespace
+}  // 匿名命名空间
 
 std::array<std::uint8_t, 32> sha256(std::span<const std::uint8_t> input) {
     std::array<std::uint32_t, 8> hash = {
@@ -66,4 +66,4 @@ std::array<std::uint8_t, 32> sha256(std::span<const std::uint8_t> input) {
     for (unsigned i = 0; i < 32; ++i) result[i] = static_cast<std::uint8_t>(hash[i / 4] >> (24 - (i % 4) * 8));
     return result;
 }
-}  // namespace fzu
+}  // fzu 命名空间

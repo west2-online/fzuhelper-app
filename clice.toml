@@ -1,0 +1,9 @@
+default_configuration = "release"
+
+[[rules]]
+configuration = "release"
+compile_commands = ["android/app/build/compile-commands/RelWithDebInfo/arm64-v8a"]
+
+[[rules]]
+configuration = "debug"
+compile_commands = ["android/app/build/compile-commands/Debug/arm64-v8a"]

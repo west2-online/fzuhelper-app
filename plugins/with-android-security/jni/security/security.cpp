@@ -2,6 +2,10 @@
 #include <pthread.h>
 #include <unistd.h>
 
+#if defined(__linux__)
+#include <sys/prctl.h>
+#endif
+
 #include <cerrno>
 #include <cstdio>
 #include <cstring>
@@ -28,12 +32,19 @@ enum class Failure : unsigned { Context = 1, Package = 2, Debuggable = 3, Signat
 #else
     std::fprintf(stderr, FZU_TEXT("Native security violation E%u\n").get(), static_cast<unsigned>(failure));
 #endif
-    // No Java exception or boolean result that managed callers could catch.
+    // 直接终止进程，不抛出可被 Java 层捕获的异常
     _exit(160 + static_cast<int>(failure));
 }
 
-void requireRuntime(JNIEnv* env, bool valid) {
+void requireRuntime(JNIEnv* env, bool valid = true) {
     if (!valid || env->ExceptionCheck()) reject(env, Failure::Runtime);
+}
+
+// 获取 JNI 引用或 ID 时，结果必须非空且不能存在待处理的异常。
+template <typename T>
+T* requireValue(JNIEnv* env, T* value, Failure failure = Failure::Runtime) {
+    if (value == nullptr || env->ExceptionCheck()) reject(env, failure);
+    return value;
 }
 
 struct DebugApi {
@@ -45,7 +56,7 @@ struct DebugApi {
 
 bool nativeTracer() {
     FILE* file = std::fopen(FZU_TEXT("/proc/self/status").get(), "r");
-    // A procfs access restriction by itself is not evidence of a debugger.
+    // 仅凭 procfs 访问受限不能判断存在调试器。
     if (file == nullptr) return false;
     char line[256];
     bool detected = false;
@@ -60,36 +71,30 @@ bool nativeTracer() {
     return detected;
 }
 
-__attribute__((noinline)) void enforceDebugger(JNIEnv* env) {
-    // volatile 抑制编译器优化，确保运行时解密跳转目标
-    volatile std::uint32_t state = 0x692d5bu ^ kFlowKey;
-    // 控制流平坦化，state 为跳转目标异或一个构建时计算得出的key
-    // 实际跳转时再异或一遍得到实际跳转目标
-    for (;;) {
-        switch (state ^ kFlowKey) {
-            case 0x692d5bu: {
-                const bool attached = env->CallStaticBooleanMethod(debugApi.type, debugApi.connected);
-                requireRuntime(env, true);
-                state = (attached ? 0x8ab91cu : 0x724e31u) ^ kFlowKey;
-                break;
-            }
-            case 0x724e31u: {
-                const bool waiting = env->CallStaticBooleanMethod(debugApi.type, debugApi.waiting);
-                requireRuntime(env, true);
-                state = (waiting ? 0x8ab91cu : 0xc63f49u) ^ kFlowKey;
-                break;
-            }
-            case 0xc63f49u:
-                state = (nativeTracer() ? 0x8ab91cu : 0x167b84u) ^ kFlowKey;
-                break;
-            case 0x167b84u:
-                return;
-            case 0x8ab91cu:
-                reject(env, Failure::Debugger);
-            default:
-                reject(env, Failure::Runtime);
-        }
+void enforceDebugger(JNIEnv* env) {
+    const bool attached = env->CallStaticBooleanMethod(debugApi.type, debugApi.connected);
+    requireRuntime(env);
+    if (attached) reject(env, Failure::Debugger);
+    const bool waiting = env->CallStaticBooleanMethod(debugApi.type, debugApi.waiting);
+    requireRuntime(env);
+    if (waiting) reject(env, Failure::Debugger);
+    if (nativeTracer()) reject(env, Failure::Debugger);
+}
+
+void restrictProcessAttach(JNIEnv* env) {
+#if defined(__linux__)
+    // PTRACE_ATTACH 需要目标线程 ID，使用 PID 0 无法占用自身的跟踪位置。
+    // 禁用进程转储可阻止无特权的 ptrace 附加，无需引入跟踪进程，
+    // 因而不会与 TracerPid 的定时检查冲突。
+    if (prctl(PR_SET_DUMPABLE, 0L, 0L, 0L, 0L) != 0 ||
+        prctl(PR_GET_DUMPABLE, 0L, 0L, 0L, 0L) != 0) {
+        reject(env, Failure::Runtime);
     }
+    // 禁用进程转储不会断开启动期间已附加的跟踪进程，因此需要再次检查。
+    if (nativeTracer()) reject(env, Failure::Debugger);
+#else
+    (void)env;
+#endif
 }
 
 unsigned hex(char value) {
@@ -100,17 +105,14 @@ unsigned hex(char value) {
 
 bool trustedCertificate(JNIEnv* env, jobject signature) {
     if (signature == nullptr) return false;
-    jclass type = env->GetObjectClass(signature);
-    requireRuntime(env, type != nullptr);
-    auto encode = env->GetMethodID(type, FZU_TEXT("toByteArray").get(), FZU_TEXT("()[B").get());
-    requireRuntime(env, encode != nullptr);
-    auto bytes = static_cast<jbyteArray>(env->CallObjectMethod(signature, encode));
-    requireRuntime(env, bytes != nullptr);
+    jclass type = requireValue(env, env->GetObjectClass(signature));
+    auto encode = requireValue(env, env->GetMethodID(type, FZU_TEXT("toByteArray").get(), FZU_TEXT("()[B").get()));
+    auto bytes = requireValue(env, static_cast<jbyteArray>(env->CallObjectMethod(signature, encode)));
     const auto size = env->GetArrayLength(bytes);
     if (size <= 0) return false;
     std::vector<std::uint8_t> certificate(static_cast<std::size_t>(size));
     env->GetByteArrayRegion(bytes, 0, size, reinterpret_cast<jbyte*>(certificate.data()));
-    requireRuntime(env, true);
+    requireRuntime(env);
     const auto digest = fzu::sha256(certificate);
     auto pins = FZU_TEXT(kTrustedCertificates);
     const auto length = std::strlen(pins.get());
@@ -131,21 +133,16 @@ bool trustedCertificate(JNIEnv* env, jobject signature) {
 void enforceSignatures(JNIEnv* env, jobject info, jclass infoType, int sdk) {
     jobjectArray signatures = nullptr;
     if (sdk >= 28) {
-        auto field = env->GetFieldID(infoType, FZU_TEXT("signingInfo").get(),
-                                     FZU_TEXT("Landroid/content/pm/SigningInfo;").get());
-        requireRuntime(env, field != nullptr);
-        jobject signing = env->GetObjectField(info, field);
-        requireRuntime(env, signing != nullptr);
-        jclass type = env->GetObjectClass(signing);
-        requireRuntime(env, type != nullptr);
-        auto signers = env->GetMethodID(type, FZU_TEXT("getApkContentsSigners").get(),
-                                        FZU_TEXT("()[Landroid/content/pm/Signature;").get());
-        requireRuntime(env, signers != nullptr);
+        auto field = requireValue(env, env->GetFieldID(infoType, FZU_TEXT("signingInfo").get(),
+            FZU_TEXT("Landroid/content/pm/SigningInfo;").get()));
+        jobject signing = requireValue(env, env->GetObjectField(info, field));
+        jclass type = requireValue(env, env->GetObjectClass(signing));
+        auto signers = requireValue(env, env->GetMethodID(type, FZU_TEXT("getApkContentsSigners").get(),
+            FZU_TEXT("()[Landroid/content/pm/Signature;").get()));
         signatures = static_cast<jobjectArray>(env->CallObjectMethod(signing, signers));
     } else {
-        auto field = env->GetFieldID(infoType, FZU_TEXT("signatures").get(),
-                                     FZU_TEXT("[Landroid/content/pm/Signature;").get());
-        requireRuntime(env, field != nullptr);
+        auto field = requireValue(env, env->GetFieldID(infoType, FZU_TEXT("signatures").get(),
+            FZU_TEXT("[Landroid/content/pm/Signature;").get()));
         signatures = static_cast<jobjectArray>(env->GetObjectField(info, field));
     }
     requireRuntime(env, signatures != nullptr);
@@ -154,105 +151,73 @@ void enforceSignatures(JNIEnv* env, jobject info, jclass infoType, int sdk) {
     for (jsize i = 0; i < count; ++i) {
         requireRuntime(env, env->PushLocalFrame(16) == JNI_OK);
         jobject signature = env->GetObjectArrayElement(signatures, i);
-        requireRuntime(env, true);
+        requireRuntime(env);
         if (!trustedCertificate(env, signature)) reject(env, Failure::Signature);
         env->PopLocalFrame(nullptr);
     }
 }
 
-__attribute__((noinline)) void enforceStartup(JNIEnv* env) {
-    // volatile 抑制编译器优化，确保运行时解密跳转目标
-    volatile std::uint32_t state = 0xe319a7u ^ kFlowKey;
-    jobject application = nullptr, manager = nullptr, info = nullptr;
-    jstring name = nullptr;
-    jclass infoType = nullptr;
-    int sdk = 0;
-    // 控制流平坦化，state 为跳转目标异或一个构建时计算得出的key
-    // 实际跳转时再异或一遍得到实际跳转目标
-    for (;;) {
-        switch (state ^ kFlowKey) {
-            case 0xe319a7u: {
-                jclass type = env->FindClass(FZU_TEXT("android/app/ActivityThread").get());
-                requireRuntime(env, type != nullptr);
-                auto current = env->GetStaticMethodID(type, FZU_TEXT("currentApplication").get(),
-                                                       FZU_TEXT("()Landroid/app/Application;").get());
-                requireRuntime(env, current != nullptr);
-                application = env->CallStaticObjectMethod(type, current);
-                if (env->ExceptionCheck() || application == nullptr) reject(env, Failure::Context);
-                state = 0x45ea2du ^ kFlowKey;
-                break;
-            }
-            case 0x45ea2du: {
-                jclass type = env->FindClass(FZU_TEXT("android/content/Context").get());
-                requireRuntime(env, type != nullptr);
-                auto packageName = env->GetMethodID(type, FZU_TEXT("getPackageName").get(),
-                                                     FZU_TEXT("()Ljava/lang/String;").get());
-                requireRuntime(env, packageName != nullptr);
-                name = static_cast<jstring>(env->CallObjectMethod(application, packageName));
-                requireRuntime(env, name != nullptr);
-                const char* actual = env->GetStringUTFChars(name, nullptr);
-                requireRuntime(env, actual != nullptr);
-                const bool matches = std::strcmp(actual, FZU_TEXT(kPackageName).get()) == 0;
-                env->ReleaseStringUTFChars(name, actual);
-                if (!matches) reject(env, Failure::Package);
-                auto packageManager = env->GetMethodID(type, FZU_TEXT("getPackageManager").get(),
-                                                        FZU_TEXT("()Landroid/content/pm/PackageManager;").get());
-                requireRuntime(env, packageManager != nullptr);
-                manager = env->CallObjectMethod(application, packageManager);
-                requireRuntime(env, manager != nullptr);
-                state = 0xa864c1u ^ kFlowKey;
-                break;
-            }
-            case 0xa864c1u: {
-                jclass version = env->FindClass(FZU_TEXT("android/os/Build$VERSION").get());
-                requireRuntime(env, version != nullptr);
-                auto level = env->GetStaticFieldID(version, FZU_TEXT("SDK_INT").get(), FZU_TEXT("I").get());
-                requireRuntime(env, level != nullptr);
-                sdk = env->GetStaticIntField(version, level);
-                requireRuntime(env, true);
-                jclass type = env->FindClass(FZU_TEXT("android/content/pm/PackageManager").get());
-                requireRuntime(env, type != nullptr);
-                auto getInfo = env->GetMethodID(type, FZU_TEXT("getPackageInfo").get(),
-                                                 FZU_TEXT("(Ljava/lang/String;I)Landroid/content/pm/PackageInfo;").get());
-                requireRuntime(env, getInfo != nullptr);
-                info = env->CallObjectMethod(manager, getInfo, name, sdk >= 28 ? 0x08000000 : 0x40);
-                requireRuntime(env, info != nullptr);
-                infoType = env->GetObjectClass(info);
-                requireRuntime(env, infoType != nullptr);
-                state = 0x741debu ^ kFlowKey;
-                break;
-            }
-            case 0x741debu: {
-                auto field = env->GetFieldID(infoType, FZU_TEXT("applicationInfo").get(),
-                                              FZU_TEXT("Landroid/content/pm/ApplicationInfo;").get());
-                requireRuntime(env, field != nullptr);
-                jobject appInfo = env->GetObjectField(info, field);
-                requireRuntime(env, appInfo != nullptr);
-                jclass type = env->GetObjectClass(appInfo);
-                requireRuntime(env, type != nullptr);
-                auto flags = env->GetFieldID(type, FZU_TEXT("flags").get(), FZU_TEXT("I").get());
-                requireRuntime(env, flags != nullptr);
-                const auto value = env->GetIntField(appInfo, flags);
-                requireRuntime(env, true);
-                // 检查 FLAG_DEBUGGABLE
-                if ((value & 2) != 0) reject(env, Failure::Debuggable);
-                state = 0x59dc27u ^ kFlowKey;
-                break;
-            }
-            case 0x59dc27u:
-                enforceSignatures(env, info, infoType, sdk);
-                state = 0x2be43fu ^ kFlowKey;
-                break;
-            case 0x2be43fu:
-                enforceDebugger(env);
-                state = 0xd489a6u ^ kFlowKey;
-                break;
-            case 0xd489a6u:
-                return;
-            default:
-                reject(env, Failure::Runtime);
-        }
-    }
+jobject currentApplication(JNIEnv* env) {
+    const auto activityThread = requireValue(env, env->FindClass(FZU_TEXT("android/app/ActivityThread").get()));
+    const auto current = requireValue(env, env->GetStaticMethodID(activityThread,
+        FZU_TEXT("currentApplication").get(), FZU_TEXT("()Landroid/app/Application;").get()));
+    return requireValue(env, env->CallStaticObjectMethod(activityThread, current), Failure::Context);
+}
+
+jstring requirePackageName(JNIEnv* env, jobject application, jclass context) {
+    const auto getPackageName = requireValue(env, env->GetMethodID(context,
+        FZU_TEXT("getPackageName").get(), FZU_TEXT("()Ljava/lang/String;").get()));
+    const auto name = requireValue(env, static_cast<jstring>(env->CallObjectMethod(application, getPackageName)));
+    const auto actual = requireValue(env, env->GetStringUTFChars(name, nullptr));
+    const bool matches = std::strcmp(actual, FZU_TEXT(kPackageName).get()) == 0;
+    env->ReleaseStringUTFChars(name, actual);
+    if (!matches) reject(env, Failure::Package);
+    return name;
+}
+
+struct PackageInfo {
+    jobject info;
+    jclass type;
+    jint sdk;
+};
+
+PackageInfo readPackageInfo(JNIEnv* env, jobject application, jclass context, jstring name) {
+    const auto getPackageManager = requireValue(env, env->GetMethodID(context,
+        FZU_TEXT("getPackageManager").get(), FZU_TEXT("()Landroid/content/pm/PackageManager;").get()));
+    const auto manager = requireValue(env, env->CallObjectMethod(application, getPackageManager));
+
+    const auto version = requireValue(env, env->FindClass(FZU_TEXT("android/os/Build$VERSION").get()));
+    const auto sdkField = requireValue(env, env->GetStaticFieldID(version, FZU_TEXT("SDK_INT").get(), FZU_TEXT("I").get()));
+    const auto sdk = env->GetStaticIntField(version, sdkField);
+    requireRuntime(env);
+    const auto managerType = requireValue(env, env->FindClass(FZU_TEXT("android/content/pm/PackageManager").get()));
+    const auto getPackageInfo = requireValue(env, env->GetMethodID(managerType,
+        FZU_TEXT("getPackageInfo").get(), FZU_TEXT("(Ljava/lang/String;I)Landroid/content/pm/PackageInfo;").get()));
+    const auto info = requireValue(env, env->CallObjectMethod(manager, getPackageInfo, name, sdk >= 28 ? 0x08000000 : 0x40));
+    const auto infoType = requireValue(env, env->GetObjectClass(info));
+    return {info, infoType, sdk};
+}
+
+void enforceNotDebuggable(JNIEnv* env, const PackageInfo& package) {
+    const auto applicationInfo = requireValue(env, env->GetFieldID(package.type,
+        FZU_TEXT("applicationInfo").get(), FZU_TEXT("Landroid/content/pm/ApplicationInfo;").get()));
+    const auto appInfo = requireValue(env, env->GetObjectField(package.info, applicationInfo));
+    const auto appInfoType = requireValue(env, env->GetObjectClass(appInfo));
+    const auto flagsField = requireValue(env, env->GetFieldID(appInfoType, FZU_TEXT("flags").get(), FZU_TEXT("I").get()));
+    const auto flags = env->GetIntField(appInfo, flagsField);
+    requireRuntime(env);
+    if ((flags & 2) != 0) reject(env, Failure::Debuggable);  // 检查 FLAG_DEBUGGABLE 标志
+}
+
+void enforceStartup(JNIEnv* env) {
+    const auto application = currentApplication(env);
+    const auto context = requireValue(env, env->FindClass(FZU_TEXT("android/content/Context").get()));
+    const auto name = requirePackageName(env, application, context);
+    const auto package = readPackageInfo(env, application, context, name);
+    enforceNotDebuggable(env, package);
+    enforceSignatures(env, package.info, package.type, package.sdk);
+    enforceDebugger(env);
+    restrictProcessAttach(env);
 }
 
 void* watch(void*) {
@@ -271,7 +236,7 @@ void* watch(void*) {
         enforceDebugger(env);
     }
 }
-}  // namespace
+}  // 匿名命名空间
 #endif
 
 extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void*) {
@@ -279,14 +244,12 @@ extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void*) {
     JNIEnv* env = nullptr;
     if (vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) != JNI_OK) reject(nullptr, Failure::Runtime);
     requireRuntime(env, env->PushLocalFrame(64) == JNI_OK);
-    jclass type = env->FindClass(FZU_TEXT("android/os/Debug").get());
-    requireRuntime(env, type != nullptr);
-    debugApi.type = static_cast<jclass>(env->NewGlobalRef(type));
-    requireRuntime(env, debugApi.type != nullptr);
-    debugApi.connected = env->GetStaticMethodID(type, FZU_TEXT("isDebuggerConnected").get(), FZU_TEXT("()Z").get());
-    requireRuntime(env, debugApi.connected != nullptr);
-    debugApi.waiting = env->GetStaticMethodID(type, FZU_TEXT("waitingForDebugger").get(), FZU_TEXT("()Z").get());
-    requireRuntime(env, debugApi.waiting != nullptr);
+    jclass type = requireValue(env, env->FindClass(FZU_TEXT("android/os/Debug").get()));
+    debugApi.type = requireValue(env, static_cast<jclass>(env->NewGlobalRef(type)));
+    debugApi.connected = requireValue(env, env->GetStaticMethodID(type,
+        FZU_TEXT("isDebuggerConnected").get(), FZU_TEXT("()Z").get()));
+    debugApi.waiting = requireValue(env, env->GetStaticMethodID(type,
+        FZU_TEXT("waitingForDebugger").get(), FZU_TEXT("()Z").get()));
     debugApi.vm = vm;
     enforceStartup(env);
     env->PopLocalFrame(nullptr);

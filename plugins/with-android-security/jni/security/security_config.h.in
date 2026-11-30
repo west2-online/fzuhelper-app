@@ -3,4 +3,4 @@
 // 这是模板文件，具体内容会在构建时被 cmake 替换
 constexpr char kTrustedCertificates[] = "@FZU_SECURITY_CERTIFICATES@";
 constexpr char kPackageName[] = "@FZU_SECURITY_PACKAGE@";
-constexpr std::uint32_t kFlowKey = 0x@FZU_SECURITY_FLOW_KEY@u;
+constexpr std::uint32_t kStringKey = 0x@FZU_SECURITY_STRING_KEY@u;
