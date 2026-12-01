@@ -3,13 +3,17 @@ import { SSOlogoutAndCleanData } from '@/lib/sso';
 import { logoutUser } from '@/lib/user';
 import { Alert } from 'react-native';
 
+export async function clearAllLoginData() {
+  await logoutUser();
+  await SSOlogoutAndCleanData();
+}
+
 export function useLogoutAll() {
   const redirect = useRedirectWithoutHistory();
 
   return async () => {
     try {
-      await logoutUser();
-      await SSOlogoutAndCleanData();
+      await clearAllLoginData();
       redirect('/(guest)');
     } catch (error) {
       console.error('Error clearing storage:', error);

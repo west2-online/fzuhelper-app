@@ -1,10 +1,11 @@
 import { ResultEnum } from '@/api/enum';
-import { postApiV1UserAccountDeletionRequests } from '@/api/generate/zhanghaozhuxiao';
+import { postApiV1UserAccountDeletionRequests } from '@/api/generate';
 import Loading, { LoadingDialog } from '@/components/loading';
 import PageContainer from '@/components/page-container';
 import { Button } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
-import { useLogoutAll } from '@/hooks/useLogoutAll';
+import { clearAllLoginData } from '@/hooks/useLogoutAll';
+import { useRedirectWithoutHistory } from '@/hooks/useRedirectWithoutHistory';
 import { DATETIME_SECOND_FORMAT } from '@/lib/constants';
 import { SafeAreaWebView } from '@/modules/safe-area-webview';
 import dayjs from 'dayjs';
@@ -20,53 +21,67 @@ const ACCOUNT_DELETION_NOTICE_URL =
 dayjs.extend(utc);
 
 export default function AccountDeletionPage() {
-  const logoutAll = useLogoutAll();
+  const redirect = useRedirectWithoutHistory();
   const [webViewKey, setWebViewKey] = useState(0);
-  const [isSubmittingDeletion, setIsSubmittingDeletion] = useState(false);
-  const deletionInProgress = useRef(false);
+  const [isProcessing, setIsProcessing] = useState(false);
+  const [deadlineMessage, setDeadlineMessage] = useState<string | null>(null);
+  const deletionStarted = useRef(false);
+  const logoutInProgress = useRef(false);
 
-  const submitAccountDeletion = async () => {
-    if (deletionInProgress.current) return;
-    deletionInProgress.current = true;
-    setIsSubmittingDeletion(true);
+  const logoutAfterDeletion = async (message: string) => {
+    if (logoutInProgress.current) return;
+    logoutInProgress.current = true;
+    setIsProcessing(true);
 
     try {
-      const { data } = await postApiV1UserAccountDeletionRequests();
+      await clearAllLoginData();
+    } catch (error) {
+      logoutInProgress.current = false;
+      setIsProcessing(false);
+      console.error('Error clearing storage after account deletion:', error);
+      Alert.alert('注销申请已提交', `${message}\n\n退出登录失败，请重试。冷静期内重新登录会自动撤销申请。`, [
+        { text: '稍后处理', style: 'cancel' },
+        { text: '重试退出登录', onPress: () => logoutAfterDeletion(message) },
+      ]);
+      return;
+    }
+
+    setIsProcessing(false);
+    redirect('/(guest)/academic-login');
+    Alert.alert('注销申请已提交', `${message}\n\n冷静期内重新登录会自动撤销申请。`, [{ text: '我知道了' }]);
+  };
+
+  const submitAccountDeletion = async () => {
+    if (deletionStarted.current) return;
+    deletionStarted.current = true;
+    setIsProcessing(true);
+
+    let data: Awaited<ReturnType<typeof postApiV1UserAccountDeletionRequests>>['data'];
+    try {
+      ({ data } = await postApiV1UserAccountDeletionRequests());
       if (data?.code !== ResultEnum.SuccessCode) {
         throw new Error('Unexpected account deletion response');
       }
-
-      const cooldownEndsAt = data.data?.cooldown_ends_at;
-      const deadline =
-        typeof cooldownEndsAt === 'number' && cooldownEndsAt > 0 ? dayjs(cooldownEndsAt).utcOffset(8) : null;
-      const deadlineMessage = deadline?.isValid()
-        ? `冷静期截止时间为北京时间 ${deadline.format(DATETIME_SECOND_FORMAT)}。`
-        : '暂时无法显示冷静期截止时间。';
-
-      Alert.alert(
-        '注销申请已提交',
-        `${deadlineMessage}\n\n冷静期内重新登录会自动撤销申请。`,
-        [
-          {
-            text: '确定并退出登录',
-            onPress: async () => {
-              await logoutAll();
-              deletionInProgress.current = false;
-            },
-          },
-        ],
-        { cancelable: false },
-      );
     } catch {
-      deletionInProgress.current = false;
+      deletionStarted.current = false;
+      setIsProcessing(false);
       Alert.alert('无法确认注销申请是否提交成功', '请稍后重试。');
-    } finally {
-      setIsSubmittingDeletion(false);
+      return;
     }
+
+    const cooldownEndsAt = data.data?.cooldown_ends_at;
+    const deadline =
+      typeof cooldownEndsAt === 'number' && cooldownEndsAt > 0 ? dayjs(cooldownEndsAt).utcOffset(8) : null;
+    const message = deadline?.isValid()
+      ? `冷静期截止时间为北京时间 ${deadline.format(DATETIME_SECOND_FORMAT)}。`
+      : '暂时无法显示冷静期截止时间。';
+
+    setDeadlineMessage(message);
+    await logoutAfterDeletion(message);
   };
 
   const handleConfirm = () => {
-    if (deletionInProgress.current) return;
+    if (deletionStarted.current) return;
 
     Alert.alert('确认注销', '提交注销申请后将退出登录。冷静期内重新登录福uu会自动撤销申请。', [
       { text: '取消', style: 'cancel' },
@@ -96,13 +111,17 @@ export default function AccountDeletionPage() {
             )}
           />
           <View className="border-t border-border px-4 py-2">
-            <Button variant="destructive" onPress={handleConfirm} disabled={isSubmittingDeletion}>
-              <Text>确认注销</Text>
+            <Button
+              variant={deadlineMessage ? 'default' : 'destructive'}
+              onPress={deadlineMessage ? () => logoutAfterDeletion(deadlineMessage) : handleConfirm}
+              disabled={isProcessing}
+            >
+              <Text>{deadlineMessage ? '重试退出登录' : '确认注销'}</Text>
             </Button>
           </View>
         </SafeAreaView>
       </PageContainer>
-      <LoadingDialog open={isSubmittingDeletion} message="正在提交注销申请…" />
+      <LoadingDialog open={isProcessing} message={deadlineMessage ? '正在退出登录…' : '正在提交注销申请…'} />
     </>
   );
 }
