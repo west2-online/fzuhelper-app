@@ -2,6 +2,9 @@
     <string name="next_class_widget_description">下节课上什么</string>
     <string name="course_overview_widget_description">今日与明日课程</string>
     <string name="course_schedule_widget_description">课程表</string>
+    <string name="widget_preview_tomorrow_title">提前显示明日课程</string>
+    <string name="widget_preview_tomorrow_info">提前显示明日课程说明</string>
+    <string name="widget_preview_tomorrow_description">开启：今日课程全部结束后，立即显示明日课程。\n关闭：今日课程全部结束后，最早于 21:35 显示明日课程。</string>
 
     <string-array name="foreground_opacity_options">
         <item>保持不透明</item>
