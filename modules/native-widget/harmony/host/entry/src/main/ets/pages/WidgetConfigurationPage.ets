@@ -108,7 +108,7 @@ struct WidgetConfigurationPage {
           .flexShrink(1)
         Button({ type: ButtonType.Circle }) {
           SymbolGlyph($r('sys.symbol.info_circle'))
-            .fontSize(18)
+            .fontSize(16)
             .fontColor([$r('sys.color.ohos_id_color_text_secondary')])
         }
         .width(48)

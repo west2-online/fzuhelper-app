@@ -58,7 +58,7 @@
                     android:layout_height="48dp"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:contentDescription="@string/widget_preview_tomorrow_info"
-                    android:padding="14dp"
+                    android:padding="16dp"
                     android:scaleType="centerInside"
                     android:src="@android:drawable/ic_dialog_info"
                     android:tint="?android:attr/textColorSecondary" />
