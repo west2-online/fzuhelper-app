@@ -188,6 +188,7 @@ const config: ExpoConfigWithHarmony = {
       },
     ],
     './plugins/inject-android-config',
+    './plugins/with-android-security/plugin-entry.js',
     [
       './plugins/inject-android-network-security-config',
       { networkSecurityConfig: './assets/configs/network_security_config.xml', enable: true },

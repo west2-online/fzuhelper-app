@@ -65,6 +65,17 @@ yarn android
 
 这将启动 Android 模拟器并在开发模式下运行应用。
 
+使用测试证书构建 Release 版本 apk：
+
+```bash
+# 使用 .dev 包名，方便与正式版共存
+APP_VARIANT=development yarn expo prebuild --platform android --no-install
+
+cd android
+
+KEYSTORE_PATH=debug.keystore KEYSTORE_PASSWORD=android KEY_ALIAS=androiddebugkey KEY_PASSWORD=android ./gradlew :app:assembleRelease
+```
+
 ### iOS
 
 需要安装最新 [App Store 版 Xcode](https://apps.apple.com/us/app/xcode/id497799835) 和 [CocoaPods](https://cocoapods.org/)。
