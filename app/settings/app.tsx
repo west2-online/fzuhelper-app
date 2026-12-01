@@ -13,6 +13,7 @@ import PageContainer from '@/components/page-container';
 import { Text } from '@/components/ui/text';
 
 import LabelSwitch from '@/components/label-switch';
+import { useLogoutAll } from '@/hooks/useLogoutAll';
 import { useRedirectWithoutHistory } from '@/hooks/useRedirectWithoutHistory';
 import { SSOlogoutAndCleanData } from '@/lib/sso';
 import { logoutUser } from '@/lib/user';
@@ -21,6 +22,7 @@ import { getReleaseChannel, storeReleaseChannel } from '@/utils/android-update';
 
 export default function SettingPage() {
   const redirect = useRedirectWithoutHistory();
+  const logoutAll = useLogoutAll();
   const [releaseChannel, setReleaseChannel] = useState<string | null>('release'); // (仅 Android) 发布渠道
 
   // 清除数据
@@ -49,7 +51,6 @@ export default function SettingPage() {
       },
     ]);
   };
-  // 登出
   const handleLogout = () => {
     Alert.alert('确认退出', '确认要退出登录吗？（含教务系统、统一身份认证等全部登录内容）', [
       {
@@ -59,16 +60,7 @@ export default function SettingPage() {
       {
         text: '退出',
         style: 'destructive',
-        onPress: async () => {
-          try {
-            await logoutUser();
-            await SSOlogoutAndCleanData();
-            redirect('/(guest)');
-          } catch (error) {
-            console.error('Error clearing storage:', error);
-            Alert.alert('清理用户数据失败', '无法清理用户数据');
-          }
-        },
+        onPress: logoutAll,
       },
     ]);
   };
@@ -179,6 +171,9 @@ export default function SettingPage() {
               asChild
             >
               <LabelEntry leftText="第三方信息共享清单" />
+            </Link>
+            <Link href="/settings/account-deletion" asChild>
+              <LabelEntry leftText="注销账号" />
             </Link>
 
             {/* <Text className="mb-2 mt-4 text-sm text-text-secondary">Developer</Text> */}
