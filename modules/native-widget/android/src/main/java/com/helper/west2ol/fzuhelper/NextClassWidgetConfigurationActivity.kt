@@ -43,11 +43,20 @@ class NextClassWidgetConfigurationActivity : AppCompatActivity() {
             putBoolean(this, appWidgetId, "previewTomorrow", binding.previewTomorrowSwitch.isChecked)
             updateNextClassWidgets(this, AppWidgetManager.getInstance(this), intArrayOf(appWidgetId))
         }
+        binding.previewTomorrowTitle.setOnClickListener {
+            binding.previewTomorrowSwitch.performClick()
+        }
+        binding.previewTomorrowInfo.setOnClickListener {
+            AlertDialog.Builder(this)
+                .setTitle(R.string.widget_preview_tomorrow_title)
+                .setMessage(R.string.widget_preview_tomorrow_description)
+                .setPositiveButton(android.R.string.ok, null)
+                .show()
+        }
         val medium = AppWidgetManager.getInstance(this).getAppWidgetInfo(appWidgetId)?.provider?.className ==
             CourseOverviewWidgetProvider::class.java.name
         if (medium) {
-            binding.previewTomorrowSwitch.visibility = View.GONE
-            binding.previewTomorrowDescription.visibility = View.GONE
+            binding.previewTomorrowRow.visibility = View.GONE
             binding.showAsSquareSwitch.visibility = View.GONE
         }
 

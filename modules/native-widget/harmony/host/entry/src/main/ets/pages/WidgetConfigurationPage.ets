@@ -10,6 +10,8 @@ import {
 } from 'fzuhelper-native-widget';
 import { WIDGET_CONFIG_FORM_ID } from '../widget/WidgetConfigurationAbility';
 
+const PREVIEW_TOMORROW_TITLE: string = '提前显示明日课程';
+
 @Entry
 @Component
 struct WidgetConfigurationPage {
@@ -100,9 +102,26 @@ struct WidgetConfigurationPage {
       .alignItems(VerticalAlign.Center)
 
       Row() {
-        Text('提前显示明日课程')
+        Text(PREVIEW_TOMORROW_TITLE)
           .fontSize(16)
           .fontColor($r('sys.color.ohos_id_color_text_primary'))
+          .flexShrink(1)
+        Button({ type: ButtonType.Circle }) {
+          SymbolGlyph($r('sys.symbol.info_circle'))
+            .fontSize(16)
+            .fontColor([$r('sys.color.ohos_id_color_text_secondary')])
+        }
+        .width(48)
+        .height(48)
+        .backgroundColor(Color.Transparent)
+        .accessibilityText(`${PREVIEW_TOMORROW_TITLE}说明`)
+        .onClick(() => {
+          this.getUIContext().showAlertDialog({
+            title: PREVIEW_TOMORROW_TITLE,
+            message: '开启后，今日课程全部结束时显示明日课程；关闭时在 21:35 后切换。中号固定展示今日与明日。',
+            confirm: { value: '确定', action: () => {} },
+          });
+        })
         Blank()
         Toggle({ type: ToggleType.Switch, isOn: this.previewTomorrow })
           .onChange((value: boolean) => {
@@ -114,12 +133,6 @@ struct WidgetConfigurationPage {
       .height(50)
       .padding({ left: 20, right: 20 })
       .alignItems(VerticalAlign.Center)
-
-      Text('仅影响小号和锁屏组件。开启后，今日课程全部结束时显示明日课程；关闭时在 21:35 后切换。中号固定展示今日与明日。')
-        .fontSize(13)
-        .fontColor($r('sys.color.ohos_id_color_text_secondary'))
-        .width('100%')
-        .padding({ left: 20, right: 20, bottom: 12 })
 
       Text('刷新数据')
         .width('100%')
