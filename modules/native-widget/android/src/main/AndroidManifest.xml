@@ -1,8 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
         package="com.west2online.nativewidget">
 
-        <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-
         <application>
             <activity android:name="com.helper.west2ol.fzuhelper.NextClassWidgetConfigurationActivity"
                 android:exported="true">
@@ -42,7 +40,6 @@
                 android:name="com.helper.west2ol.fzuhelper.CourseWidgetUpdateReceiver"
                 android:exported="false">
                 <intent-filter>
-                    <action android:name="android.intent.action.BOOT_COMPLETED" />
                     <action android:name="android.intent.action.TIME_SET" />
                     <action android:name="android.intent.action.TIMEZONE_CHANGED" />
                     <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />

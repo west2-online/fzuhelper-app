@@ -11,6 +11,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.util.Log
 import com.google.gson.Gson
+import com.west2online.nativewidget.R
 
 /**
  * Implementation of App Widget functionality.
@@ -42,11 +43,12 @@ open class NextClassWidgetProvider : AppWidgetProvider() {
 class CourseOverviewWidgetProvider : NextClassWidgetProvider()
 
 private fun readCourseWidgetSnapshot(context: Context): Pair<CourseWidgetSnapshot?, String> {
+    val placeholder = context.getString(R.string.course_widget_placeholder)
     val json = getSharedPreference(context).getString("widgetdata", "").orEmpty()
-    if (json.isEmpty()) return null to "请打开福uu同步课表"
+    if (json.isEmpty()) return null to placeholder
     return try {
         val snapshot = Gson().fromJson(json, CourseWidgetCache::class.java).widgetSnapshot
-        snapshot?.takeIf { it.version == 2 } to "请打开福uu同步课表"
+        snapshot?.takeIf { it.version == 2 } to placeholder
     } catch (error: Exception) {
         Log.e("CourseWidget", "Failed to read widget data", error)
         null to "课表数据异常，请重新同步"
