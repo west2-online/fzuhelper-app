@@ -70,19 +70,6 @@ data class CourseWidgetSnapshot(
             day(now, tomorrow = true)
         } else today
     }
-
-    fun nextChange(now: Long): Long {
-        val start = calendar(now).apply {
-            set(Calendar.HOUR_OF_DAY, 0)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-        }.timeInMillis
-        val nextDay = calendar(start).apply { add(Calendar.DAY_OF_YEAR, 1) }.timeInMillis
-        val key = formatted(now, "yyyy-MM-dd")
-        val minutes = events.filter { it.date == key }.map { it.endMinute } + (21 * 60 + 35)
-        return (minutes.map { start + it * 60_000L } + nextDay).filter { it > now }.min()
-    }
 }
 
 @Keep

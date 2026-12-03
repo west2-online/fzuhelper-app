@@ -1,13 +1,9 @@
 package com.helper.west2ol.fzuhelper
 
-import android.app.AlarmManager
-import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
-import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
-import android.content.Intent
 import android.os.Bundle
 import android.util.Log
 import com.google.gson.Gson
@@ -34,10 +30,6 @@ open class NextClassWidgetProvider : AppWidgetProvider() {
             }
         }
     }
-
-    override fun onDisabled(context: Context) {
-        scheduleCourseWidgetUpdate(context, readCourseWidgetSnapshot(context).first)
-    }
 }
 
 class CourseOverviewWidgetProvider : NextClassWidgetProvider()
@@ -57,45 +49,12 @@ private fun readCourseWidgetSnapshot(context: Context): Pair<CourseWidgetSnapsho
 
 internal fun updateNextClassWidgets(context: Context, manager: AppWidgetManager, ids: IntArray) {
     if (ids.isEmpty()) return
-    // 同批组件共用一次数据读取和闹钟调度。
+    // 同批组件共用一次数据读取。
     val (snapshot, message) = readCourseWidgetSnapshot(context)
     ids.forEach { id ->
         doConfigMigration(context, id)
         val medium = manager.getAppWidgetInfo(id)?.provider?.className == CourseOverviewWidgetProvider::class.java.name
         val renderer = CourseWidgetRenderer(context, snapshot, message, id, medium)
         manager.updateAppWidget(id, renderer.render(manager.getAppWidgetOptions(id)))
-    }
-    scheduleCourseWidgetUpdate(context, snapshot)
-}
-
-private fun courseWidgetIds(context: Context): List<Int> {
-    val manager = AppWidgetManager.getInstance(context)
-    return listOf(NextClassWidgetProvider::class.java, CourseOverviewWidgetProvider::class.java).flatMap {
-        manager.getAppWidgetIds(ComponentName(context, it)).toList()
-    }
-}
-
-private fun scheduleCourseWidgetUpdate(context: Context, snapshot: CourseWidgetSnapshot?) {
-    val alarm = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-    val pendingIntent = PendingIntent.getBroadcast(
-        context, 72204, Intent(context, CourseWidgetUpdateReceiver::class.java),
-        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-    )
-    if (courseWidgetIds(context).isEmpty()) {
-        alarm.cancel(pendingIntent)
-        return
-    }
-    if (snapshot == null) {
-        alarm.cancel(pendingIntent)
-        return
-    }
-    // 非唤醒闹钟配合系统周期更新，设备休眠时允许延迟。
-    alarm.set(AlarmManager.RTC, snapshot.nextChange(System.currentTimeMillis()), pendingIntent)
-}
-
-class CourseWidgetUpdateReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) {
-        val manager = AppWidgetManager.getInstance(context)
-        updateNextClassWidgets(context, manager, courseWidgetIds(context).toIntArray())
     }
 }
