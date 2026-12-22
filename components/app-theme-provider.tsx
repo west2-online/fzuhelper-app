@@ -1,17 +1,13 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { DarkTheme, DefaultTheme, ThemeProvider as ReactNavigationThemeProvider } from '@react-navigation/native';
 import { colorScheme } from 'nativewind';
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo } from 'react';
 import { ImageSourcePropType, useColorScheme as useSystemColorScheme, type ColorSchemeName } from 'react-native';
 
-import { DARKEN_BACKGROUND_KEY } from '@/lib/constants';
+import { useAppearanceConfig } from '@/context/app-config';
 import {
   checkCustomBackground,
   getBackgroundImagePath,
-  getDarkenBackground,
-  getThemePreference,
   removeBackgroundImageFile,
-  setThemePreference,
   ThemeSetting,
   writeBackgroundImageFromPath,
 } from '@/utils/theme';
@@ -53,38 +49,48 @@ const resolveTheme = (setting: ThemeSetting, systemTheme: ColorSchemeName): Reso
   return setting;
 };
 
-// Read/write helpers moved to utils/theme.ts
-
 export const AppThemeProvider = ({ children }: Props) => {
   const systemTheme = useSystemColorScheme();
-  const [themeSetting, setThemeSettingState] = useState<ThemeSetting>('system');
-  const [hasCustomBackground, setHasCustomBackground] = useState(false);
-  const [darkenBackground, setDarkenBackgroundState] = useState(false);
+  const { appearance, hydrated, patchAppearance } = useAppearanceConfig();
+  const { themeSetting, hasCustomBackground, darkenBackground } = appearance;
 
   const resolvedTheme = useMemo(() => resolveTheme(themeSetting, systemTheme), [themeSetting, systemTheme]);
 
+  useEffect(() => {
+    if (hydrated) {
+      colorScheme.set(themeSetting);
+    }
+  }, [hydrated, themeSetting]);
+
   // 主题设置
-  const setThemeSetting = useCallback(async (nextTheme: ThemeSetting) => {
-    setThemeSettingState(nextTheme);
-    await setThemePreference(nextTheme);
-    colorScheme.set(nextTheme);
-  }, []);
+  const setThemeSetting = useCallback(
+    async (nextTheme: ThemeSetting) => {
+      await patchAppearance({ themeSetting: nextTheme });
+      colorScheme.set(nextTheme);
+    },
+    [patchAppearance],
+  );
 
   // 背景相关方法
-  const setBackgroundImage = useCallback(async (imagePath: string) => {
-    await writeBackgroundImageFromPath(imagePath);
-    setHasCustomBackground(true);
-  }, []);
+  const setBackgroundImage = useCallback(
+    async (imagePath: string) => {
+      await writeBackgroundImageFromPath(imagePath);
+      await patchAppearance({ hasCustomBackground: true });
+    },
+    [patchAppearance],
+  );
 
   const deleteBackgroundImage = useCallback(async () => {
     await removeBackgroundImageFile();
-    setHasCustomBackground(false);
-  }, []);
+    await patchAppearance({ hasCustomBackground: false });
+  }, [patchAppearance]);
 
-  const setDarkenBackground = useCallback(async (value: boolean) => {
-    await AsyncStorage.setItem(DARKEN_BACKGROUND_KEY, value ? 'true' : 'false');
-    setDarkenBackgroundState(value);
-  }, []);
+  const setDarkenBackground = useCallback(
+    async (value: boolean) => {
+      await patchAppearance({ darkenBackground: value });
+    },
+    [patchAppearance],
+  );
 
   const getBackgroundImage = useCallback((refresh: boolean): ImageSourcePropType => {
     if (refresh) {
@@ -95,27 +101,8 @@ export const AppThemeProvider = ({ children }: Props) => {
 
   const refreshBackgroundState = useCallback(async () => {
     const hasBackground = await checkCustomBackground();
-    setHasCustomBackground(hasBackground);
-    const darken = await getDarkenBackground();
-    setDarkenBackgroundState(darken);
-  }, []);
-
-  // 初始化主题和背景配置
-  const initializeSettings = useCallback(async () => {
-    const storedTheme = await getThemePreference();
-    setThemeSettingState(storedTheme);
-    colorScheme.set(storedTheme);
-
-    const hasBackground = await checkCustomBackground();
-    setHasCustomBackground(hasBackground);
-
-    const darken = await getDarkenBackground();
-    setDarkenBackgroundState(darken);
-  }, []);
-
-  useEffect(() => {
-    initializeSettings().catch(() => undefined);
-  }, [initializeSettings]);
+    await patchAppearance({ hasCustomBackground: hasBackground });
+  }, [patchAppearance]);
 
   const contextValue = useMemo<ThemeContextValue>(
     () => ({

@@ -1,6 +1,6 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Alert, AlertButton } from 'react-native';
-import { COMMON_SETTINGS_KEY } from './constants';
+
+import { configStore } from '@/lib/config-store';
 
 // 通用设置类型定义
 export type CommonSettings = {
@@ -9,31 +9,25 @@ export type CommonSettings = {
   };
 };
 
-// 默认的通用设置
-const DEFAULT_COMMON_SETTINGS: CommonSettings = {
-  ignoredAlerts: {},
-};
-
 // 通用设置管理器
 export const CommonSettingsManager = {
   // 获取当前设置
   async getSettings(): Promise<CommonSettings> {
     try {
-      const settingsStr = await AsyncStorage.getItem(COMMON_SETTINGS_KEY);
-      if (!settingsStr) {
-        return DEFAULT_COMMON_SETTINGS;
-      }
-      return JSON.parse(settingsStr);
+      await configStore.ready();
+      return {
+        ignoredAlerts: { ...configStore.getConfig().common.ignoredAlerts },
+      };
     } catch (error) {
       console.error('获取通用设置失败:', error);
-      return DEFAULT_COMMON_SETTINGS;
+      return { ignoredAlerts: {} };
     }
   },
 
   // 保存设置
   async saveSettings(settings: CommonSettings): Promise<void> {
     try {
-      await AsyncStorage.setItem(COMMON_SETTINGS_KEY, JSON.stringify(settings));
+      await configStore.patchCommon(settings);
     } catch (error) {
       console.error('保存通用设置失败:', error);
     }
@@ -47,16 +41,20 @@ export const CommonSettingsManager = {
 
   // 设置某个提示是否被忽略
   async setAlertIgnored(alertId: string, ignored: boolean): Promise<void> {
-    const settings = await this.getSettings();
-    settings.ignoredAlerts[alertId] = ignored;
-    await this.saveSettings(settings);
+    try {
+      await configStore.setIgnoredAlert(alertId, ignored);
+    } catch (error) {
+      console.error('保存通用设置失败:', error);
+    }
   },
 
   // 重置所有被忽略的提示
   async resetAllIgnoredAlerts(): Promise<void> {
-    const settings = await this.getSettings();
-    settings.ignoredAlerts = {};
-    await this.saveSettings(settings);
+    try {
+      await configStore.resetIgnoredAlerts();
+    } catch (error) {
+      console.error('重置通用设置失败:', error);
+    }
   },
 };
 

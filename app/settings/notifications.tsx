@@ -1,69 +1,34 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Stack } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
+import { ScrollView } from 'react-native-gesture-handler';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { toast } from 'sonner-native';
 
 import LabelSwitch from '@/components/label-switch';
 import PageContainer from '@/components/page-container';
 import { Text } from '@/components/ui/text';
-import { SafeAreaView } from 'react-native-safe-area-context';
-
-import { ALLOW_PUSH_EVENT_KEYS } from '@/lib/constants';
+import { useNotificationsConfig } from '@/context/app-config';
 import { NotificationManager } from '@/lib/notification';
 import ExpoUmengModule from '@/modules/umeng-bridge';
 import { NotificationsSettings } from '@/types/notifications';
-import { ScrollView } from 'react-native-gesture-handler';
-import { toast } from 'sonner-native';
-
-const defaultNotificationsSetting: NotificationsSettings = {
-  allowJWCHTeachingNotice: false,
-  allowGradeUpdateNotice: false,
-  allowExamNotice: false,
-};
 
 export default function PushSettingsPage() {
-  const [settings, setSettings] = useState<NotificationsSettings>(defaultNotificationsSetting);
+  const { notifications: settings, patchNotifications } = useNotificationsConfig();
   const [disableTeaching, setDisableTeaching] = useState(false);
   const [disableGrade, setDisableGrade] = useState(false);
   const [disableExam, setDisableExam] = useState(false);
 
-  const saveSettingsToStorage = async (newSettings: NotificationsSettings) => {
-    await AsyncStorage.setItem(ALLOW_PUSH_EVENT_KEYS, JSON.stringify(newSettings));
-  };
-
   const updateSetting = async (key: keyof NotificationsSettings, value: boolean) => {
-    return new Promise<void>(resolve => {
-      // 基于前一个状态更新，避免竞态条件
-      setSettings(prevSettings => {
-        const newSettings = {
-          ...prevSettings,
-          [key]: value,
-        };
-        // 异步保存和注册，完成后 resolve
-        saveSettingsToStorage(newSettings)
-          .then(() => NotificationManager.register())
-          .then(() => resolve())
-          .catch((error: any) => {
-            toast.error('设置失败，请稍后重试：' + (error.data?.message || error.message || '未知错误'));
-            // 回滚 UI 和本地存储
-            setSettings(prevSettings);
-            saveSettingsToStorage(prevSettings);
-            resolve(); // 即使失败也要 resolve，避免 loading 永久卡住
-          });
-        return newSettings;
-      });
-    });
+    const prevValue = settings[key];
+    try {
+      await patchNotifications({ [key]: value });
+      await NotificationManager.register();
+    } catch (error: any) {
+      toast.error('设置失败，请稍后重试：' + (error?.data?.message || error?.message || '未知错误'));
+      // 回滚 UI 和本地存储
+      await patchNotifications({ [key]: prevValue }).catch(() => undefined);
+    }
   };
-
-  useEffect(() => {
-    const readSettingsFromStorage = async () => {
-      const data = await AsyncStorage.getItem(ALLOW_PUSH_EVENT_KEYS);
-      if (data) {
-        setSettings(JSON.parse(data));
-      }
-    };
-
-    readSettingsFromStorage();
-  }, []);
 
   const checkPermission = () => {
     if (!ExpoUmengModule.hasPermission()) {

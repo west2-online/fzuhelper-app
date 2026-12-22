@@ -8,16 +8,15 @@ import MultiStateView from '@/components/multistateview/multi-state-view';
 import PageContainer from '@/components/page-container';
 import PickerModal from '@/components/picker-modal';
 import { Text } from '@/components/ui/text';
+import { useEmptyRoomCampusConfig } from '@/context/app-config';
 import useApiRequest from '@/hooks/useApiRequest';
 import useMultiStateRequest from '@/hooks/useMultiStateRequest';
 import { FAQ_EMPTY_ROOM } from '@/lib/FAQ';
-import { EMPTY_ROOM_SELECTED_CAMPUS_KEY } from '@/lib/constants';
 import { type IntRange } from '@/types/int-range';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import dayjs from 'dayjs';
 import { Stack } from 'expo-router';
 import { CalendarDaysIcon } from 'lucide-react-native';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { TouchableOpacity, View } from 'react-native';
 import { Pressable } from 'react-native-gesture-handler';
 
@@ -79,7 +78,14 @@ export default function EmptyRoomPage() {
 
   const [selectedRange, setSelectedRange] = useState<LessonRange>({ start: 1, end: 11 });
   const [selectedDate, setSelectedDate] = useState(today);
-  const [selectedCampus, setSelectedCampus] = useState<Campus | null>(null);
+  const { emptyRoomCampus, hydrated: isConfigHydrated, setEmptyRoomCampus } = useEmptyRoomCampusConfig();
+  const selectedCampus = useMemo<Campus | null>(() => {
+    if (!isConfigHydrated) return null;
+    if (emptyRoomCampus && CAMPUS_LIST.includes(emptyRoomCampus as Campus)) {
+      return emptyRoomCampus as Campus;
+    }
+    return '旗山校区';
+  }, [emptyRoomCampus, isConfigHydrated]);
   const [showFAQ, setShowFAQ] = useState(false);
 
   const [pickerSelectedDate, setPickerSelectedDate] = useState(selectedDate.format(DATE_FMT));
@@ -124,16 +130,6 @@ export default function EmptyRoomPage() {
     () => <DateNavigator date={selectedDate.format(DATE_FMT)} onPress={() => setIsDateTimePickerVisible(true)} />,
     [selectedDate],
   );
-
-  useEffect(() => {
-    AsyncStorage.getItem(EMPTY_ROOM_SELECTED_CAMPUS_KEY).then(value => {
-      if (value && CAMPUS_LIST.includes(value as Campus)) {
-        setSelectedCampus(value as Campus);
-      } else {
-        setSelectedCampus('旗山校区');
-      }
-    });
-  }, []);
 
   return (
     <>
@@ -235,8 +231,9 @@ export default function EmptyRoomPage() {
           data={campusData}
           onConfirm={value => {
             setCampusPickerVisible(false);
-            setSelectedCampus(value);
-            AsyncStorage.setItem(EMPTY_ROOM_SELECTED_CAMPUS_KEY, value!);
+            if (value) {
+              setEmptyRoomCampus(value).catch(error => console.error('保存空教室校区失败:', error));
+            }
           }}
         />
         {/* FAQ Modal */}
