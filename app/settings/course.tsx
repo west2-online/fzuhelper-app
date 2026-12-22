@@ -13,12 +13,12 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { getApiV1JwchTermList } from '@/api/generate';
 import type { CourseSetting } from '@/api/interface';
-import { useTheme } from '@/components/app-theme-provider';
 import LastUpdateTime from '@/components/last-update-time';
+import { useCourseConfig } from '@/context/app-config';
 import useApiRequest from '@/hooks/useApiRequest';
 import { useSafeResponseSolve } from '@/hooks/useSafeResponseSolve';
 import { JWCH_TERM_LIST_KEY } from '@/lib/constants';
-import { CourseCache, defaultCourseSetting, getCourseSetting, updateCourseSetting } from '@/lib/course';
+import { CourseCache } from '@/lib/course';
 import { forceRefreshCourseData } from '@/lib/custom-course-sync';
 import { convertSemester, deConvertSemester } from '@/lib/locate-date';
 import { coursePalettes } from '@/lib/palettes';
@@ -27,21 +27,16 @@ import { LocalUser, USER_TYPE_POSTGRADUATE } from '@/lib/user';
 export default function CourseSettingPage() {
   const [isPickerVisible, setPickerVisible] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const [settings, setSettings] = useState<CourseSetting>(defaultCourseSetting);
-  const { courseColorScheme } = useTheme();
+  const { course: settings, patchCourse } = useCourseConfig();
   const { handleError } = useSafeResponseSolve();
   const [isLoadingSemester, setLoadingSemester] = useState(false);
 
   useEffect(() => {
     let active = true;
-    Promise.all([CourseCache.load(), getCourseSetting()])
-      .then(([, nextSettings]) => {
-        if (active) setSettings(nextSettings);
-      })
-      .catch(error => {
-        console.error('读取课程设置失败:', error);
-        if (active) toast.error('读取课程设置失败，请重新进入页面');
-      });
+    CourseCache.load().catch(error => {
+      console.error('读取课程缓存失败:', error);
+      if (active) toast.error('读取课程设置失败，请重新进入页面');
+    });
     return () => {
       active = false;
     };
@@ -49,8 +44,7 @@ export default function CourseSettingPage() {
 
   const saveSettings = async (patch: Partial<CourseSetting>) => {
     try {
-      await updateCourseSetting(patch);
-      setSettings(current => ({ ...current, ...patch }));
+      await patchCourse(patch);
       if (patch.exportExamToCourseTable === false) {
         await CourseCache.clearExamData();
       } else {
@@ -170,7 +164,7 @@ export default function CourseSettingPage() {
 
             <LabelEntry
               leftText="课程配色"
-              rightText={coursePalettes[courseColorScheme ?? settings.colorScheme].name}
+              rightText={coursePalettes[settings.colorScheme].name}
               onPress={() => router.push('/settings/course-colors')}
             />
 
