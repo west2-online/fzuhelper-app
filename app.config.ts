@@ -294,6 +294,7 @@ const config: ExpoConfigWithHarmony = {
         harmony: {
           targetSdkVersion: 24,
           compatibleSdkVersion: 23,
+          ...(process.env.CI === 'true' ? { abiFilters: ['arm64-v8a'] } : {}),
         },
       },
     ],

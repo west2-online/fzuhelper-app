@@ -64,6 +64,8 @@ jobs:
 
       - name: Build Release HAP
         run: yarn expo-harmony build --variant release
+        env:
+          EXPO_HARMONY_HVIGOR_BUILD_TIMEOUT_MS: 2700000
 
       - name: Build Release APP
         if: github.event_name != 'pull_request'
