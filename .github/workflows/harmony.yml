@@ -9,7 +9,7 @@ on:
 
 jobs:
   build-app:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 60
     outputs:
       artifact-url: ${{ steps.upload.outputs.artifact-url }}
@@ -35,7 +35,7 @@ jobs:
       - name: Setup HarmonyOS CLI tools
         uses: west2-online/setup-ohos@v2
         with:
-          version: 6.1.1.460
+          version: 26.0.1.450
           cache: true
 
       - name: Setup Node.js
