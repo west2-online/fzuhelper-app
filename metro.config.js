@@ -11,15 +11,19 @@ config.transformer.babelTransformerPath = require.resolve('react-native-svg-tran
 config.resolver.assetExts = config.resolver.assetExts.filter(extension => extension !== 'svg');
 config.resolver.sourceExts.push('svg');
 
+// Native build outputs and ohpm dependency trees contain hundreds of thousands of files
+// (and copied TS sources). Exclude the directories themselves so Metro's file map skips
+// crawling them on all platforms (Android, iOS, and Harmony).
+const blockList = config.resolver.blockList;
+const escapedHarmonyRoot = path.join(repositoryRoot, 'harmony').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+config.resolver.blockList = [
+  ...(Array.isArray(blockList) ? blockList : blockList ? [blockList] : []),
+  /[/\\](?:oh_modules|\.cxx|\.hvigor)(?:[/\\]|$)/,
+  new RegExp(`^${escapedHarmonyRoot}(?:[/\\\\]|$)`),
+  /[/\\]android[/\\](?:\.gradle|build|app[/\\]build)(?:[/\\]|$)/,
+];
+
 function withHarmony(config) {
-  // Native build output contains copied TS sources and large dependency trees.
-  // Crawling it during a HAP build can stall Metro and index duplicate modules.
-  const blockList = config.resolver.blockList;
-  config.resolver.blockList = [
-    ...(Array.isArray(blockList) ? blockList : blockList ? [blockList] : []),
-    /[/\\](?:oh_modules|\.cxx|\.hvigor)[/\\]/,
-    new RegExp(`${path.join(repositoryRoot, 'harmony').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[/\\\\]`),
-  ];
   const { withHarmonyConfig } = require('@expo-harmony/metro-config');
   const adapter = name => path.join(repositoryRoot, 'application-support/harmony-adapters', name);
   const quickActionsRoot = path.dirname(require.resolve('expo-quick-actions/package.json'));
