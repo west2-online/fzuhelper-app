@@ -15,6 +15,7 @@ export default function WidgetPage() {
   // REQUEST_NEXT_CLASS = 72201
   // REQUEST_COURSE_TABLE = 72202
   // REQUEST_NEXT_CLASS_LOCK_SCREEN = 72203
+  // REQUEST_COURSE_OVERVIEW = 72204
 
   const showGuide = useCallback(() => {
     pushToWebViewNormal('https://west2-online.feishu.cn/wiki/SitbwKuLriaL5bk7Wbicxdf7nYb');
@@ -26,7 +27,7 @@ export default function WidgetPage() {
       if (result === 1) {
         toast.success('添加小部件成功，请回到桌面查看');
       } else if (result === 0) {
-        toast.error('添加小部件未成功，可通过下方链接查看解决方案');
+        toast.error('添加小部件未成功，请重试或通过下方链接查看解决方案');
       } else if (result === 2) {
         // 不支持一键添加，展示手动添加向导
         showGuide();
@@ -49,6 +50,8 @@ export default function WidgetPage() {
           <Text className="mb-2 text-sm text-text-secondary">点击你要的小部件，将它添加到桌面</Text>
 
           <LabelEntry leftText="下节课上什么" onPress={() => handleAddWidget(72201)} />
+
+          <LabelEntry leftText="今日与明日课程" onPress={() => handleAddWidget(72204)} />
 
           {Platform.OS === 'android' && <LabelEntry leftText="课程表" onPress={() => handleAddWidget(72202)} />}
 

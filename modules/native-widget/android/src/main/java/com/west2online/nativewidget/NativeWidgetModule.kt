@@ -77,27 +77,13 @@ class NativeWidgetModule : Module() {
             cleanupAndResolve(RESULT_FAIL)
         }
 
-        Function("setWidgetData") { json: String, packageName: String ->
-            getPreferences(packageName).edit().putString("widgetdata", json).commit()
+        Function("setWidgetData") { json: String ->
+            getPreferences().edit().putString("widgetdata", json).commit()
+            refreshCourseWidgets()
+        }
 
-            val intent = Intent(AppWidgetManager.ACTION_APPWIDGET_UPDATE)
-            val widgetManager = AppWidgetManager.getInstance(context)
-            val widgetProviders = context.packageManager.queryBroadcastReceivers(
-                Intent(AppWidgetManager.ACTION_APPWIDGET_UPDATE),
-                PackageManager.GET_META_DATA
-            )
-
-            for (provider in widgetProviders) {
-                if (provider.activityInfo.packageName == packageName) {
-                    val providerComponent = ComponentName(
-                        provider.activityInfo.packageName,
-                        provider.activityInfo.name
-                    )
-                    val widgetIds = widgetManager.getAppWidgetIds(providerComponent)
-                    intent.putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, widgetIds)
-                    context.sendBroadcast(intent)
-                }
-            }
+        Function("refreshCourseWidgets") {
+            refreshCourseWidgets()
         }
 
         AsyncFunction("requestPinAppWidget") { requestCode: Int, promise: Promise ->
@@ -149,8 +135,9 @@ class NativeWidgetModule : Module() {
             } else if (DeviceOs.isOriginOs()) {
                 // vivo设备请求加桌能力需原子组件适配 https://dev.vivo.com.cn/documentCenter/doc/845#s-p6v4qah3
                 cleanupAndResolve(RESULT_MANUAL)
-            } else if (DeviceOs.isColorOs() && DeviceOs.getOsBigVersionCode() >= 15) {
+            } else if (DeviceOs.isColorOs() && DeviceOs.getOsBigVersionCode() >= 15 && DeviceOs.getOsBigVersionCode() < 17) {
                 // ColorOS 15起一键加桌存在白名单但不开放申请 https://open.oppomobile.com/new/messageDetails?id=96&type=1
+                // ColorOS 17起申请会自动弹出私有权限弹窗
                 cleanupAndResolve(RESULT_MANUAL)
             } else if (DeviceOs.isHarmonyOsNextAndroidCompatible()) {
                 // 卓易通/出境易不支持小部件功能
@@ -168,7 +155,20 @@ class NativeWidgetModule : Module() {
     private val context
         get() = requireNotNull(appContext.currentActivity)
 
-    private fun getPreferences(packageName: String): SharedPreferences {
-        return context.getSharedPreferences(packageName + ".widgetdata", Context.MODE_PRIVATE)
+    private fun refreshCourseWidgets() {
+        val app = requireNotNull(appContext.reactContext).applicationContext
+        val manager = AppWidgetManager.getInstance(app)
+        val intent = Intent(AppWidgetManager.ACTION_APPWIDGET_UPDATE).setPackage(app.packageName)
+        for (provider in app.packageManager.queryBroadcastReceivers(intent, PackageManager.GET_META_DATA)) {
+            val component = ComponentName(app, provider.activityInfo.name)
+            val ids = manager.getAppWidgetIds(component)
+            if (ids.isNotEmpty()) {
+                app.sendBroadcast(Intent(intent).setComponent(component).putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, ids))
+            }
+        }
+    }
+
+    private fun getPreferences(): SharedPreferences {
+        return context.getSharedPreferences(context.packageName + ".widgetdata", Context.MODE_PRIVATE)
     }
 }

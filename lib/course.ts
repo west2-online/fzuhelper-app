@@ -10,23 +10,27 @@ import {
   COURSE_DATA_V2_KEY,
   COURSE_SETTINGS_KEY,
   COURSE_TERMS_LIST_KEY,
+  COURSE_WIDGET_DEBUG_SCENARIO_KEY,
+  CourseType,
   DATETIME_SECOND_FORMAT,
   EXAM_ROOM_KEY,
   IOS_APP_GROUP,
 } from '@/lib/constants';
+import { coursePalettes, DEFAULT_COURSE_COLOR_SCHEME } from '@/lib/palettes';
 import { setWidgetData } from '@/modules/native-widget';
 import { MergedExamData } from '@/types/academic';
 import type { PartiallyOptional } from '@/types/utils';
 import { fetchWithCache } from '@/utils/fetch-with-cache';
-import { allocateColorForCourse, clearColorMapping, getExamColor } from '@/utils/random-color';
+import { createCourseColorAllocator, examColor } from '@/utils/random-color';
 import { ExtensionStorage } from '@bacons/apple-targets';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import dayjs from 'dayjs';
 import isBetween from 'dayjs/plugin/isBetween'; // 引入插件以支持日期范围判断
 import isoWeek from 'dayjs/plugin/isoWeek'; // 引入插件以支持 ISO 周
-import Constants from 'expo-constants';
 import objectHash from 'object-hash';
 import { Platform } from 'react-native';
+import { buildCourseWidgetSnapshot } from './course-widget';
+import { buildCourseWidgetDebugSnapshot, getCourseWidgetDebugScenario } from './course-widget-debug';
 import { formatExamData } from './exam-room';
 import locateDate, { deConvertSemester, getWeeksBySemester } from './locate-date';
 import { LocalUser, USER_TYPE_POSTGRADUATE } from './user';
@@ -45,22 +49,26 @@ export type ParsedCourse = PartiallyOptional<
 // 对课程类型的拓展，支持颜色等设计，也允许后期进行不断扩充
 interface ExtendCourseBase extends ParsedCourse {
   id: number; // 我们为每门课程分配一个唯一的 ID，后续可以用于识别
-  color: string; // 课程颜色
   priority: number; // 优先级
 }
 
-export enum CourseType {
-  COURSE = 0,
-  EXAM = 1,
-  CUSTOM = 2,
-}
+export { COURSE_WITHOUT_ATTENDANCE, CourseType } from '@/lib/constants';
 
-export type ExtendCourse = ExtendCourseBase & {
-  type: CourseType; // 课程类型（0 = 普通课程，1 = 考试，2 = 自定义课程）
+type RegularCourse = ExtendCourseBase & {
+  type: CourseType.COURSE;
+  color: number; // 色板索引
 };
+
+type ExamCourse = ExtendCourseBase & {
+  type: CourseType.EXAM;
+  color: string;
+};
+
+export type ExtendCourse = RegularCourse | ExamCourse | CustomCourse;
 
 export type CustomCourse = ExtendCourseBase & {
   type: CourseType.CUSTOM;
+  color: string;
   storageKey: string; // 课程标识，与云端同步后就是服务端的 course_id；为空表示尚未保存的新课程
   lastUpdateTime: string; // 最后更新时间
   semester: string; // 学期
@@ -74,7 +82,7 @@ export type WeekSegment = {
   double: boolean; // 是否双周
 };
 
-export type CourseInfo = ExtendCourse | CustomCourse;
+export type CourseInfo = ExtendCourse;
 
 // 同一个课程可能被教务系统分成不同周段，甚至有调课的情况，在展示课程信息前需要先整合
 // 具体逻辑在 course-schedule.ts 中
@@ -84,12 +92,13 @@ export type CourseInfoMerged = CourseInfo & {
 };
 
 interface CacheCourseData {
-  courseData: Record<number, ExtendCourse[]>; // 课程数据
-  courseDigest: string;
-  examData: Record<number, ExtendCourse[]>; // 考试数据
-  examDigest: string;
-  customData: Record<number, CustomCourse[]>; // 自定义数据
-  customDigest: string;
+  semester: string;
+  courseData: Record<number, RegularCourse[]> | null; // 课程数据
+  courseDigest: string | null;
+  examData: Record<number, ExamCourse[]> | null; // 考试数据
+  examDigest: string | null;
+  customData: Record<number, CustomCourse[]> | null; // 自定义数据
+  customDigest: string | null;
   lastCourseUpdateTime: string;
   lastExamUpdateTime: string;
   priorityCounter: number;
@@ -151,7 +160,6 @@ export const TOP_CALENDAR_HEIGHT = 68;
 export const COURSE_TYPE = CourseType.COURSE;
 export const EXAM_TYPE = CourseType.EXAM;
 export const CUSTOM_TYPE = CourseType.CUSTOM;
-export const COURSE_WITHOUT_ATTENDANCE = '免听';
 
 const NO_LOADING_MSG = '未加载';
 const OVERTIME_THRESHOLD = 30; // 超时阈值，单位为分钟，用于解析时间段
@@ -161,13 +169,14 @@ export const DEFAULT_PRIORITY = 1; // 默认优先级
 const DEFAULT_STARTID = 0; // 默认 ID 起始值
 
 export class CourseCache {
+  private static semester = '';
   private static cachedDigest: string | null = null; // 缓存的课程数据的摘要
   private static cachedExamDigest: string | null = null; // 缓存的考试数据的摘要
   private static cachedCustomDigest: string | null = null; // 缓存的自定义课程数据的摘要
   // 历史本地自定义课程是否已经全部上传到云端；false 时不允许用服务端数据覆盖本地
   private static customCoursesMigrated = false;
-  private static cachedData: Record<number, ExtendCourse[]> | null = null; // 缓存的课程数据
-  private static cachedExamData: Record<number, ExtendCourse[]> | null = null; // 缓存的考试数据
+  private static cachedData: Record<number, RegularCourse[]> | null = null; // 缓存的课程数据
+  private static cachedExamData: Record<number, ExamCourse[]> | null = null; // 缓存的考试数据
   private static cachedCustomData: Record<number, CustomCourse[]> | null = null; // 缓存的自定义课程数据
   private static priorityCounter: number = DEFAULT_PRIORITY; // 静态优先级计数器，初始值为 1
   private static startID = DEFAULT_STARTID; // 从 1000 开始分配 ID
@@ -273,11 +282,11 @@ export class CourseCache {
    * 加载缓存数据
    */
   public static async load(): Promise<void> {
-    // 课程数据
     const resp = await AsyncStorage.getItem(COURSE_CURRENT_CACHE_KEY);
     if (!resp) return;
 
     const result = JSON.parse(resp) as CacheCourseData;
+    this.semester = result.semester ?? '';
     this.cachedDigest = result.courseDigest;
     this.cachedData = result.courseData;
     this.cachedExamDigest = result.examDigest;
@@ -287,6 +296,25 @@ export class CourseCache {
     this.priorityCounter = result.priorityCounter;
     this.lastCourseUpdateTime = result.lastCourseUpdateTime;
     this.lastExamUpdateTime = result.lastExamUpdateTime;
+
+    const classicColors: readonly string[] = coursePalettes.old.colors;
+    let migrated = false;
+    for (const courses of Object.values(this.cachedData ?? {})) {
+      for (const course of courses) {
+        const storedColor: unknown = course.color;
+        if (typeof storedColor !== 'string') continue;
+        // 旧版使用经典色板的十六进制值，色板用尽时的黑色回退到首色。
+        course.color = Math.max(0, classicColors.indexOf(storedColor.toUpperCase()));
+        migrated = true;
+      }
+    }
+    if (migrated) {
+      try {
+        await AsyncStorage.mergeItem(COURSE_CURRENT_CACHE_KEY, JSON.stringify({ courseData: this.cachedData }));
+      } catch (error) {
+        console.error('保存迁移后的课程色号失败', error);
+      }
+    }
     console.log('Loaded cached course data.');
   }
 
@@ -298,6 +326,7 @@ export class CourseCache {
       await AsyncStorage.setItem(
         COURSE_CURRENT_CACHE_KEY,
         JSON.stringify({
+          semester: this.semester,
           courseData: this.cachedData,
           courseDigest: this.cachedDigest,
           examData: this.cachedExamData,
@@ -307,58 +336,83 @@ export class CourseCache {
           priorityCounter: this.priorityCounter,
           lastCourseUpdateTime: this.lastCourseUpdateTime,
           lastExamUpdateTime: this.lastExamUpdateTime,
-        } as CacheCourseData),
+        } satisfies CacheCourseData),
       );
+    } catch (error) {
+      console.error('保存课表缓存失败', error);
+      return;
+    }
 
-      // 将数据保存到原生共享存储中，以便在小组件中调用
-      const termsList = queryClient.getQueryData<Awaited<ReturnType<typeof getApiV1TermsList>>>([
-        COURSE_TERMS_LIST_KEY,
-      ]);
-      const courseSettings = await getCourseSetting();
-      const term = courseSettings.selectedSemester;
-      const currentTerm = termsList?.data?.data?.terms?.find((termData: any) => termData.term === term);
-      if (!currentTerm) {
-        console.warn('无法找到当前学期信息，跳过小组件同步');
-        return;
-      }
-      const maxWeek = getWeeksBySemester(currentTerm.start_date, currentTerm.end_date);
-      const showNonCurrentWeekCourses = courseSettings.showNonCurrentWeekCourses;
-      const hiddenCoursesWithoutAttendances = courseSettings.hiddenCoursesWithoutAttendances;
-      const customCourses = this.getCustomCoursesForSemester(term);
-      if (Platform.OS === 'ios') {
-        // 这里不能和安卓那样直接用 package，因为这个 identifier 可能会有多个
-        // 只能在常量中定义这个 identifier
-        const storage = new ExtensionStorage(IOS_APP_GROUP);
-        storage.set(
-          COURSE_CURRENT_CACHE_KEY,
-          JSON.stringify({
-            courseData: this.cachedData,
-            examData: this.cachedExamData,
-            customData: customCourses,
-            lastCourseUpdateTime: this.lastCourseUpdateTime,
-            lastExamUpdateTime: this.lastExamUpdateTime,
-            startDate: currentTerm.start_date,
-            maxWeek: maxWeek,
-          }),
-        ); // 如果要改这个 KEY，需要同步修改 target 中原生代码
-        ExtensionStorage.reloadWidget(); // 保存后需要重载一次
-      } else if (Platform.OS === 'android' || (Platform.OS as string) === 'harmony') {
-        await setWidgetData(
-          JSON.stringify({
-            courseData: this.cachedData,
-            examData: this.cachedExamData,
-            customData: customCourses,
-            startDate: currentTerm.start_date,
-            maxWeek: maxWeek,
-            showNonCurrentWeekCourses: showNonCurrentWeekCourses,
-            hiddenCoursesWithoutAttendances: hiddenCoursesWithoutAttendances,
-          }),
-          Constants.expoConfig?.android?.package,
-        );
-      }
-      console.log('同步课程到小组件成功');
+    try {
+      await this.syncWidgetData();
     } catch (e) {
       console.error('同步课程到小组件失败', e);
+    }
+  }
+
+  public static async syncWidgetData(clearIfUnavailable = false): Promise<boolean> {
+    const scenario = await getCourseWidgetDebugScenario();
+    const debugSnapshot = scenario ? buildCourseWidgetDebugSnapshot(scenario) : null;
+    const termsList = queryClient.getQueryData<Awaited<ReturnType<typeof getApiV1TermsList>>>([COURSE_TERMS_LIST_KEY]);
+    const courseSettings = await getCourseSetting();
+    const term = courseSettings.selectedSemester;
+    const currentTerm = termsList?.data?.data?.terms?.find((termData: any) => termData.term === term);
+    if (!currentTerm || term !== this.semester) {
+      if (debugSnapshot) {
+        await this.writeWidgetData(
+          JSON.stringify({
+            courseData: {},
+            examData: {},
+            customData: {},
+            startDate: debugSnapshot.startDate,
+            maxWeek: 1,
+            showNonCurrentWeekCourses: false,
+            hiddenCoursesWithoutAttendances: false,
+            widgetSnapshot: debugSnapshot,
+          }),
+        );
+      } else if (clearIfUnavailable) {
+        await this.writeWidgetData('');
+      } else {
+        console.warn('无法找到当前学期信息，跳过小组件同步');
+      }
+      return debugSnapshot !== null;
+    }
+    const maxWeek = getWeeksBySemester(currentTerm.start_date, currentTerm.end_date);
+    const showNonCurrentWeekCourses = courseSettings.showNonCurrentWeekCourses;
+    const hiddenCoursesWithoutAttendances = courseSettings.hiddenCoursesWithoutAttendances;
+    const customCourses = this.getCustomCoursesForSemester(term);
+    const widgetData = JSON.stringify({
+      courseData: this.cachedData,
+      examData: this.cachedExamData,
+      customData: customCourses,
+      startDate: currentTerm.start_date,
+      maxWeek,
+      showNonCurrentWeekCourses,
+      hiddenCoursesWithoutAttendances,
+      widgetSnapshot:
+        debugSnapshot ??
+        buildCourseWidgetSnapshot({
+          courses: Object.values(this.getCachedData(term)).flat(),
+          startDate: currentTerm.start_date,
+          endDate: currentTerm.end_date,
+          settings: courseSettings,
+        }),
+    });
+    await this.writeWidgetData(widgetData);
+    console.log('同步课程到小组件成功');
+    return true;
+  }
+
+  private static async writeWidgetData(widgetData: string): Promise<void> {
+    if (Platform.OS === 'ios') {
+      // 这里不能和安卓那样直接用 package，因为这个 identifier 可能会有多个
+      // 只能在常量中定义这个 identifier
+      const storage = new ExtensionStorage(IOS_APP_GROUP);
+      storage.set(COURSE_CURRENT_CACHE_KEY, widgetData); // 如果要改这个 KEY，需要同步修改 target 中原生代码
+      ExtensionStorage.reloadWidget(); // 保存后需要重载一次
+    } else if (Platform.OS === 'android' || (Platform.OS as string) === 'harmony') {
+      await setWidgetData(widgetData);
     }
   }
 
@@ -366,6 +420,7 @@ export class CourseCache {
    * 清除缓存数据
    */
   public static async clear(): Promise<void> {
+    this.semester = '';
     this.cachedDigest = null;
     this.cachedData = null;
     this.cachedExamData = null;
@@ -377,15 +432,10 @@ export class CourseCache {
     this.priorityCounter = DEFAULT_PRIORITY; // 重置优先级计数器
     this.startID = DEFAULT_STARTID; // 重置 ID 计数器
     await AsyncStorage.removeItem(COURSE_CURRENT_CACHE_KEY);
+    await AsyncStorage.removeItem(COURSE_WIDGET_DEBUG_SCENARIO_KEY);
 
     // 清除小组件数据
-    if (Platform.OS === 'ios') {
-      const storage = new ExtensionStorage(IOS_APP_GROUP);
-      storage.set(COURSE_CURRENT_CACHE_KEY, '');
-      ExtensionStorage.reloadWidget(); // 保存后需要重载一次
-    } else if (Platform.OS === 'android' || (Platform.OS as string) === 'harmony') {
-      await setWidgetData('', Constants.expoConfig?.android?.package);
-    }
+    await this.writeWidgetData('');
   }
 
   /**
@@ -481,7 +531,7 @@ export class CourseCache {
 
     switch (course.type) {
       case COURSE_TYPE:
-        const updatedData: Record<number, ExtendCourse[]> = {};
+        const updatedData: Record<number, RegularCourse[]> = {};
         for (const [day, courses] of Object.entries(this.cachedData)) {
           updatedData[+day] = courses.map(c => {
             if (c.id === course.id) {
@@ -542,9 +592,10 @@ export class CourseCache {
     // 如果当前 digest 和上一次的 digest 一致，则不再进行后续处理
     if (currentDigest === this.cachedExamDigest && this.cachedExamData) return;
 
-    let extendedCourses: ExtendCourse[] = [];
+    const extendedCourses: ExamCourse[] = [];
     const startDate = dayjs(semesterStart); // 使用 dayjs 解析学期开始日期
     const endDate = dayjs(semesterEnd); // 使用 dayjs 解析学期结束日期
+    const weekStart = startDate.startOf('isoWeek');
 
     // 将 MergedExamData 转化为 ExtendCourse，优先级设置为最高
     for (const examItem of exam) {
@@ -561,16 +612,16 @@ export class CourseCache {
       // 获取考试日期是星期几（ISO 周，星期一为一周的第一天）
       const weekday = examDate.isoWeekday(); // `isoWeekday()` 返回 1（周一）到 7（周日）
 
-      // 使用 dayjs 计算周数，基于学期开始日期和考试日期
-      const diffWeeks = examDate.diff(startDate, 'week') + 1; // 计算周数
+      // 以开学当周的周一计算周数，与课表和小组件保持一致。
+      const diffWeeks = examDate.diff(weekStart, 'week') + 1; // 计算周数
 
       // 填充课程数据
       try {
         const { startClass, endClass } = parseTimeToClass(time);
-        const course: ExtendCourse = {
+        const course: ExamCourse = {
           id: this.allocateID(), // 分配新 ID
           priority: EXAM_PRIORITY, // 使用最高优先级
-          color: getExamColor(), // 固定为一个明亮的颜色
+          color: examColor, // 固定为一个明亮的颜色
           type: EXAM_TYPE, // 类型为考试
           name: '[考试] ' + examItem.name, // 特别标记
           teacher: examItem.teacher,
@@ -603,7 +654,7 @@ export class CourseCache {
         result[day].push(current);
         return result;
       },
-      {} as Record<number, ExtendCourse[]>,
+      {} as Record<number, ExamCourse[]>,
     );
     this.cachedExamData = groupedData;
     this.cachedExamDigest = currentDigest;
@@ -629,103 +680,50 @@ export class CourseCache {
   }
 
   /**
-   * 转换课程数据为扩展课程数据
-   * @param tempData - 接口返回的数据
-   * @param skipDigestCheck - 是否跳过摘要检查
-   * @returns 按天归类的课程数据
+   * 更新普通课程缓存，返回是否发生更新
    */
   public static setCourses(
-    tempData: JwchCourseListResponse_Course[],
-    skipDigestCheck: boolean = false,
-  ): Record<number, ExtendCourse[]> {
-    /* 缓存校对处理，如果缓存和传入的数据一致，不做任何改动 */
-
-    // 更新时间戳
-    this.lastCourseUpdateTime = dayjs().format(DATETIME_SECOND_FORMAT);
-    // 生成当前 tempData 的 digest
-    const currentDigest = this.calculateDigest(tempData);
-
-    // 如果当前 digest 和上一次的 digest 一致 且 不跳过检查，则直接返回缓存的 data
-    if (currentDigest === this.cachedDigest && this.cachedData && !skipDigestCheck) {
-      return this.cachedData;
+    courses: JwchCourseListResponse_Course[],
+    semester: string,
+    skipDigestCheck = false,
+  ): boolean {
+    const currentDigest = this.calculateDigest(courses);
+    if (!skipDigestCheck && this.semester === semester && this.cachedDigest === currentDigest && this.cachedData) {
+      return false;
     }
 
-    /* 到此处我们认为数据是不一致的，开始重新处理课程 */
-    this.startID = DEFAULT_STARTID; // 初始化 id
-    const currentUserId = LocalUser.getUser().userid;
-    clearColorMapping(currentUserId); // 清空颜色映射，重新分配颜色
-
-    const schedules = this.parseCourses(tempData); // 解析课程数据
-
-    // 为每个课程生成颜色并扩展数据
-    const extendedCourses: ExtendCourse[] = schedules.map(schedule => {
-      const id = this.allocateID(); // 分配一个新的 ID
-      return {
-        ...schedule,
-        name: schedule.adjust ? `[调课] ${schedule.name}` : schedule.name,
-        color: allocateColorForCourse(schedule.name, currentUserId), // 分配颜色
-        priority: DEFAULT_PRIORITY, // 默认优先级
-        id: id,
-        type: COURSE_TYPE,
-      };
-    });
-
-    // 按天归类课程数据
-    const groupedData = extendedCourses.reduce(
-      (result, current) => {
-        const day = current.weekday - 1;
-        result[day].push(current);
-        return result;
-      },
-      Object.fromEntries(Array.from({ length: 7 }, (_, i) => [i, []])) as Record<number, ExtendCourse[]>,
-    );
-
-    // 更新缓存
+    if (this.semester !== semester) {
+      this.cachedExamData = null;
+      this.cachedExamDigest = null;
+      this.lastExamUpdateTime = NO_LOADING_MSG;
+    }
+    this.semester = semester;
+    this.startID = DEFAULT_STARTID;
+    this.cachedData = this.processCourses(courses);
     this.cachedDigest = currentDigest;
-    this.cachedData = groupedData;
-
-    this.save().then(() => this.refresh()); // 缓存数据
-
-    return groupedData;
+    this.lastCourseUpdateTime = dayjs().format(DATETIME_SECOND_FORMAT);
+    this.save().then(() => this.refresh());
+    return true;
   }
 
   /**
-   * 处理好友课程数据，不更新缓存
-   * @param courses - 原始课程数据
-   * @returns 按天归类的课程数据
+   * 处理普通课程数据并按天归类
    */
-  public static processFriendCourses(
-    courses: JwchCourseListResponse_Course[],
-    friendId: string,
-  ): Record<number, ExtendCourse[]> {
-    const studentId = friendId; // 使用好友学号作为颜色映射的 key
-    clearColorMapping(studentId); // 清空好友的颜色映射，重新分配颜色
-    const schedules = this.parseCourses(courses); // 解析课程数据
+  public static processCourses(courses: JwchCourseListResponse_Course[]): Record<number, RegularCourse[]> {
+    const allocateColor = createCourseColorAllocator();
+    const groupedData: Record<number, RegularCourse[]> = { 0: [], 1: [], 2: [], 3: [], 4: [], 5: [], 6: [] };
 
-    // 为每个课程生成颜色并扩展数据
-    const extendedCourses: ExtendCourse[] = schedules.map(schedule => {
-      const id = this.allocateID(); // 分配一个新的 ID
-      return {
+    for (const schedule of this.parseCourses(courses)) {
+      const day = schedule.weekday - 1;
+      (groupedData[day] ??= []).push({
         ...schedule,
         name: schedule.adjust ? `[调课] ${schedule.name}` : schedule.name,
-        color: allocateColorForCourse(schedule.name, studentId), // 分配颜色
-        priority: DEFAULT_PRIORITY, // 默认优先级
-        id: id,
+        color: allocateColor(schedule.name),
+        priority: DEFAULT_PRIORITY,
+        id: this.allocateID(),
         type: COURSE_TYPE,
-      };
-    });
-
-    // 按天归类课程数据
-    const groupedData = extendedCourses.reduce(
-      (result, current) => {
-        const day = current.weekday - 1;
-        if (!result[day]) result[day] = []; // 确保数组存在
-        result[day].push(current);
-        return result;
-      },
-      Object.fromEntries(Array.from({ length: 7 }, (_, i) => [i, []])) as Record<number, ExtendCourse[]>,
-    );
-
+      });
+    }
     return groupedData;
   }
 
@@ -928,6 +926,7 @@ const parseTimeToClass = (timeRange: string): { startClass: number; endClass: nu
 // 课程设置
 
 export const defaultCourseSetting: CourseSetting = {
+  colorScheme: DEFAULT_COURSE_COLOR_SCHEME,
   selectedSemester: '',
   calendarExportEnabled: false,
   showNonCurrentWeekCourses: false,
@@ -942,14 +941,15 @@ export const defaultCourseSetting: CourseSetting = {
 export const getCourseSetting = async (): Promise<CourseSetting> => {
   const settingJson = await AsyncStorage.getItem(COURSE_SETTINGS_KEY);
 
-  if (!settingJson) {
-    return defaultCourseSetting;
-  }
-
   // 始终做合并操作，避免因用户未调整设置/后期有新设置加入而JSON中尚不存在，导致没有默认值
-  const config = { ...defaultCourseSetting, ...JSON.parse(settingJson) } as CourseSetting;
-
-  return config;
+  const setting = {
+    ...defaultCourseSetting,
+    ...(settingJson ? (JSON.parse(settingJson) as Partial<CourseSetting>) : {}),
+  };
+  if (!Object.keys(coursePalettes).includes(setting.colorScheme)) {
+    setting.colorScheme = DEFAULT_COURSE_COLOR_SCHEME;
+  }
+  return setting;
 };
 
 /**
@@ -957,16 +957,8 @@ export const getCourseSetting = async (): Promise<CourseSetting> => {
  * 只存储用户主动修改的配置，不存储默认值，目的是让后续改动默认值自动生效
  * @param newSetting - 改动部分的设置，不要传入getCourseSetting返回的完整设置
  */
-export const updateCourseSetting = async (newSetting: Partial<CourseSetting>): Promise<void> => {
-  const currentSettingJson = await AsyncStorage.getItem(COURSE_SETTINGS_KEY);
-  const currentSetting = currentSettingJson ? JSON.parse(currentSettingJson) : {};
-  const updatedSetting = { ...currentSetting, ...newSetting };
-  const updatedSettingJson = JSON.stringify(updatedSetting);
-  // 有实际变更才写入
-  if (currentSettingJson !== updatedSettingJson) {
-    await AsyncStorage.setItem(COURSE_SETTINGS_KEY, updatedSettingJson);
-  }
-};
+export const updateCourseSetting = (newSetting: Partial<CourseSetting>): Promise<void> =>
+  AsyncStorage.mergeItem(COURSE_SETTINGS_KEY, JSON.stringify(newSetting));
 
 // 强制刷新数据（即不使用本地缓存）
 // refreshJwch 仅控制是否强制刷新教务处数据，为 false 时仍获取最新的云端自定义课程
@@ -994,7 +986,7 @@ export const forceRefreshCourseDataWithCustomSync = async (
   await locateDate(true); // 强制更新缓存
 
   // 设置课程数据，跳过 digest 检查
-  CourseCache.setCourses(normalizeV2Courses(data.data.data.courses ?? []), true);
+  CourseCache.setCourses(normalizeV2Courses(data.data.data.courses ?? []), semester, true);
   await syncCustomCourses(data.data.data.custom_courses ?? [], semester);
 
   // 考场信息
@@ -1011,7 +1003,7 @@ export const forceRefreshCourseDataWithCustomSync = async (
     const termsList = await fetchWithCache([COURSE_TERMS_LIST_KEY], () => getApiV1TermsList(), {
       staleTime: 0,
     });
-    const currentTerm = termsList?.data?.data?.terms?.find((termData: any) => termData.term === queryTerm);
+    const currentTerm = termsList?.data?.data?.terms?.find((termData: any) => termData.term === semester);
     if (currentTerm) {
       CourseCache.mergeExamCourses(formattedExamData, currentTerm.start_date, currentTerm.end_date);
     } else {
@@ -1019,5 +1011,5 @@ export const forceRefreshCourseDataWithCustomSync = async (
     }
   }
 
-  CourseCache.save(); // 强制保存一次
+  await CourseCache.save(); // 强制保存一次
 };

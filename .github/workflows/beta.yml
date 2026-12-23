@@ -23,19 +23,30 @@ jobs:
         id: version-info
         shell: bash
         run: |
-          mkdir -p "$GITHUB_WORKSPACE/outputs/apk/release"
-          gh release download "$RELEASE_TAG" --repo ${{ github.repository }} --pattern "FzuHelper_*.apk" --dir "$GITHUB_WORKSPACE/outputs/apk/release"
+          gh release download "$RELEASE_TAG" \
+            --repo ${{ github.repository }} \
+            --pattern "FzuHelper_*.apk" \
+            --dir "$GITHUB_WORKSPACE/outputs/apk/release"
 
-          APK_PATH=$(ls "$GITHUB_WORKSPACE"/outputs/apk/release/FzuHelper_*.apk | head -n 1)
+          APK_PATH=$(
+            ls "$GITHUB_WORKSPACE"/outputs/apk/release/FzuHelper_*.apk |
+              head -n 1
+          )
           APK_FILENAME=$(basename "$APK_PATH")
-          if [[ "$APK_FILENAME" =~ ^FzuHelper_([0-9]+\.[0-9]+\.[0-9]+)\.([0-9]+)\.apk$ ]]; then
+          APK_PATTERN='^FzuHelper_([0-9]+\.[0-9]+\.[0-9]+)\.([0-9]+)\.apk$'
+          if [[ "$APK_FILENAME" =~ $APK_PATTERN ]]; then
             APP_VERSION_NAME="${BASH_REMATCH[1]}"
             APP_VERSION_CODE="${BASH_REMATCH[2]}"
           else
             echo "Unexpected APK filename format: $APK_FILENAME"
             exit 1
           fi
-          CHANGELOG=$(gh release view "$RELEASE_TAG" --repo ${{ github.repository }} --json body --jq .body)
+          CHANGELOG=$(
+            gh release view "$RELEASE_TAG" \
+              --repo ${{ github.repository }} \
+              --json body \
+              --jq .body
+          )
 
           echo "APK_FILENAME=$APK_FILENAME" >> "$GITHUB_OUTPUT"
           echo "APP_VERSION_NAME=$APP_VERSION_NAME" >> "$GITHUB_OUTPUT"
@@ -49,37 +60,67 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ steps.resolve-tag.outputs.RELEASE_TAG }}
 
-      - name: Get Upload Params
+      - name: Get COS Upload Params
         id: upload-params
         run: |
-          RESPONSE=$(curl --location --request POST 'https://fzuhelper.west2.online/api/v2/url/upload-params' \
-            --form "password=$ANDROID_UPDATE_PWD")
-          echo "UPYUN_POLICY=$(echo $RESPONSE | jq -r .policy)" >> "$GITHUB_OUTPUT"
-          echo "UPYUN_AUTH=$(echo $RESPONSE | jq -r .authorization)" >> "$GITHUB_OUTPUT"
+          RESPONSE=$(
+            curl --fail-with-body -sSL -X POST \
+              'https://fzuhelper.west2.online/api/v2/url/upload-params' \
+              --form "password=$ANDROID_UPDATE_PWD"
+          )
+          COS_POLICY=$(jq -er .data.policy <<< "$RESPONSE")
+          COS_AUTH=$(jq -er .data.authorization <<< "$RESPONSE")
+          COS_REGION=$(jq -er .data.region <<< "$RESPONSE")
+          COS_BUCKET=$(
+            base64 -d <<< "$COS_POLICY" |
+              jq -er '.conditions[] | objects | .bucket // empty'
+          )
+          {
+            echo "COS_POLICY=$COS_POLICY"
+            echo "COS_AUTH=$COS_AUTH"
+            echo "COS_REGION=$COS_REGION"
+            echo "COS_BUCKET=$COS_BUCKET"
+          } >> "$GITHUB_OUTPUT"
         env:
           ANDROID_UPDATE_PWD: ${{ secrets.ANDROID_UPDATE_PWD }}
 
-      - name: Upload to UPYUN
+      - name: Upload APK to COS
         id: upload-apk
         run: |
-          cd $GITHUB_WORKSPACE/outputs/apk/release
-          RESPONSE=$(curl -X POST "https://v0.api.upyun.com/fzuhelper-filedown" \
-            -F "file=@$APK_FILENAME" \
-            -F "policy=$UPYUN_POLICY" \
-            -F "authorization=$UPYUN_AUTH")
+          declare -A AUTH
+          IFS='&' read -ra AUTH_FIELDS <<< "$COS_AUTH"
+          for field in "${AUTH_FIELDS[@]}"; do
+            AUTH["${field%%=*}"]="${field#*=}"
+          done
 
-          DOWNLOAD_URL="https://download.w2fzu.com$(echo $RESPONSE | jq -r .url)"
+          OBJECT_KEY="apk/$APK_FILENAME"
+          cd "$GITHUB_WORKSPACE/outputs/apk/release"
+          curl --fail-with-body -sS \
+            "https://${COS_BUCKET}.cos.${COS_REGION}.myqcloud.com" \
+            --form-string "key=$OBJECT_KEY" \
+            --form-string "policy=$COS_POLICY" \
+            --form-string "q-sign-algorithm=sha1" \
+            --form-string "q-ak=${AUTH[q-ak]}" \
+            --form-string "q-key-time=${AUTH[q-key-time]}" \
+            --form-string "q-signature=${AUTH[q-signature]}" \
+            -F "file=@$APK_FILENAME"
 
-          echo "DOWNLOAD_URL=$DOWNLOAD_URL" >> "$GITHUB_OUTPUT"
+          echo "DOWNLOAD_URL=https://download.w2fzu.com/$OBJECT_KEY" \
+            >> "$GITHUB_OUTPUT"
         env:
           APK_FILENAME: ${{ steps.version-info.outputs.APK_FILENAME }}
-          UPYUN_POLICY: ${{ steps.upload-params.outputs.UPYUN_POLICY }}
-          UPYUN_AUTH: ${{ steps.upload-params.outputs.UPYUN_AUTH }}
+          COS_POLICY: ${{ steps.upload-params.outputs.COS_POLICY }}
+          COS_AUTH: ${{ steps.upload-params.outputs.COS_AUTH }}
+          COS_REGION: ${{ steps.upload-params.outputs.COS_REGION }}
+          COS_BUCKET: ${{ steps.upload-params.outputs.COS_BUCKET }}
 
       - name: Submit Version Info
         run: |
-          FEATURE="$CHANGELOG"$'\n\n'"此版本为新架构测试版，请提前加入内测群 1020036141 了解详情"
-          curl --location --request POST 'https://fzuhelper.west2.online/api/v2/url/upload' \
+          BETA_NOTICE="此版本为新架构测试版，请提前加入内测群 1020036141 了解详情"
+          FEATURE="$CHANGELOG"$'\n\n'"$BETA_NOTICE"
+
+          curl --location --request POST \
+            'https://fzuhelper.west2.online/api/v2/url/upload' \
             --form "version=$APP_VERSION_NAME" \
             --form "code=$APP_VERSION_CODE" \
             --form "url=$DOWNLOAD_URL" \
@@ -89,7 +130,7 @@ jobs:
             --form "force=$FORCE"
         env:
           CHANNEL: beta
-          FORCE: true
+          FORCE: false
           ANDROID_UPDATE_PWD: ${{ secrets.ANDROID_UPDATE_PWD }}
           APP_VERSION_NAME: ${{ steps.version-info.outputs.APP_VERSION_NAME }}
           APP_VERSION_CODE: ${{ steps.version-info.outputs.APP_VERSION_CODE }}

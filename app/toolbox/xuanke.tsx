@@ -19,6 +19,7 @@ const menuItems: MenuItem[] = [
   { name: '校选课', url: 'https://jwcjwxt2.fzu.edu.cn:81/student/glxk/xxk/xxk_cszt.aspx' },
   { name: '重修选课', url: 'https://jwcjwxt2.fzu.edu.cn:81/student/glxk/cxxk/cxxk_cszt.aspx' },
   { name: '辅修选课', url: 'https://jwcjwxt2.fzu.edu.cn:81/student/glxk/erzyxk/erzyxk_cszt.aspx' },
+  { name: '特殊补选', url: 'https://jwcjwxt2.fzu.edu.cn:81/student/glxk/bxk/bxk_cszt.aspx' },
 ];
 
 export default function AcademicPage() {
