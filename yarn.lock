@@ -3308,14 +3308,14 @@
   dependencies:
     react-native-permissions "5.4.2"
 
-"@react-native-ohos/react-native-reanimated@4.0.2":
-  version "4.0.2"
-  resolved "https://registry.yarnpkg.com/@react-native-ohos/react-native-reanimated/-/react-native-reanimated-4.0.2.tgz#da7015d5a420f8230fb52bfbfec103b4275578da"
-  integrity sha512-yElM4v/7SSAj/oHoeES7P5pntfLBPoy2QdIfBq22cHa+rZFQnR748ExWFsSePqHa9skT28IAPTAvIgyRUWcj0g==
+"@react-native-ohos/react-native-reanimated@4.1.0-beta.1":
+  version "4.1.0-beta.1"
+  resolved "https://registry.yarnpkg.com/@react-native-ohos/react-native-reanimated/-/react-native-reanimated-4.1.0-beta.1.tgz#b385c1771fcf09d187e16f4c39aaa68b2b22f177"
+  integrity sha512-yh9UuyRItbJsozqwSP2YLtuxcbFYyJHQXLcw5jLUp7Bn56ibM/UWiv6CAYqNuBH596mgRjGAPRNdAz2Zqvx3WA==
   dependencies:
     "@types/node" "^24.0.14"
-    react-native-reanimated "4.2.1"
-    semver "7.7.3"
+    react-native-reanimated "4.5.3"
+    semver "^7.7.3"
 
 "@react-native-ohos/react-native-safe-area-context@5.6.4":
   version "5.6.4"
@@ -11799,11 +11799,6 @@ react-native-image-zoom-viewer@^3.0.1:
   dependencies:
     react-native-image-pan-zoom "^2.1.12"
 
-react-native-is-edge-to-edge@1.2.1:
-  version "1.2.1"
-  resolved "https://registry.npmjs.org/react-native-is-edge-to-edge/-/react-native-is-edge-to-edge-1.2.1.tgz#64e10851abd9d176cbf2b40562f751622bde3358"
-  integrity sha512-FLbPWl/MyYQWz+KwqOZsSyj2JmLKglHatd3xLZWskXOpRaio4LfEDEz8E/A6uD8QoTHW6Aobw1jbEwK7KMgR7Q==
-
 react-native-is-edge-to-edge@^1.2.1, react-native-is-edge-to-edge@^1.3.1:
   version "1.3.1"
   resolved "https://registry.yarnpkg.com/react-native-is-edge-to-edge/-/react-native-is-edge-to-edge-1.3.1.tgz#feb9a6a8faf0874298947edd556e5af22044e139"
@@ -11842,14 +11837,6 @@ react-native-reanimated-carousel@^4.0.3:
   version "4.0.3"
   resolved "https://registry.yarnpkg.com/react-native-reanimated-carousel/-/react-native-reanimated-carousel-4.0.3.tgz#975f4ff3f5da5bb3790fe60850a46ad8119612bc"
   integrity sha512-YZXlvZNghR5shFcI9hTA7h7bEhh97pfUSLZvLBAshpbkuYwJDKmQXejO/199T6hqGq0wCRwR0CWf2P4Vs6A4Fw==
-
-react-native-reanimated@4.2.1:
-  version "4.2.1"
-  resolved "https://registry.npmjs.org/react-native-reanimated/-/react-native-reanimated-4.2.1.tgz#fbdee721bff0946a6e5ae67c8c38c37ca4a0a057"
-  integrity sha512-/NcHnZMyOvsD/wYXug/YqSKw90P9edN0kEPL5lP4PFf1aQ4F1V7MKe/E0tvfkXKIajy3Qocp5EiEnlcrK/+BZg==
-  dependencies:
-    react-native-is-edge-to-edge "1.2.1"
-    semver "7.7.3"
 
 react-native-reanimated@4.5.3:
   version "4.5.3"

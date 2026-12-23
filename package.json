@@ -69,7 +69,7 @@
     "@react-native-ohos/react-native-image-crop-picker": "0.51.4",
     "@react-native-ohos/react-native-image-zoom-viewer": "3.0.2",
     "@react-native-ohos/react-native-permissions": "5.4.3",
-    "@react-native-ohos/react-native-reanimated": "4.0.2",
+    "@react-native-ohos/react-native-reanimated": "4.1.0-beta.1",
     "@react-native-ohos/react-native-safe-area-context": "5.6.4",
     "@react-native-ohos/react-native-svg": "15.13.0",
     "@react-native-ohos/react-native-webview": "13.16.4",
@@ -233,6 +233,15 @@
             "etsPackageImport": "named",
             "cppPackageClassName": "PermissionsPackage",
             "cmakeLibraryTargetName": "rnoh_permissions"
+          },
+          "@react-native-ohos/react-native-reanimated": {
+            "version": "4.1.0-beta.1",
+            "mainHarPath": "harmony",
+            "ohPackageName": "@react-native-ohos/react-native-reanimated",
+            "etsPackageClassName": "ReanimatedPackage",
+            "etsPackageImport": "named",
+            "cppPackageClassName": "ReanimatedPackage",
+            "cmakeLibraryTargetName": "rnoh_reanimated"
           },
           "@react-native-ohos/react-native-svg": {
             "version": "15.13.0",
