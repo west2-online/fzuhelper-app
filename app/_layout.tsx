@@ -21,8 +21,10 @@ import { HARMONY_HEADER_RIGHT_CONTAINER_STYLE, StackNavigatorScreenOptions } fro
 
 import '../global.css';
 
+const isHarmony = (Platform.OS as string) === 'harmony';
+
 // 关闭 Harmony 定位库自带的“自动申请权限”行为。
-if ((Platform.OS as string) === 'harmony') {
+if (isHarmony) {
   Geolocation.setRNConfiguration({
     skipPermissionRequests: true,
   });
@@ -53,13 +55,18 @@ export default function RootLayout() {
                 <Stack
                   screenOptions={{
                     ...StackNavigatorScreenOptions,
-                    ...((Platform.OS as string) === 'harmony' ? { header: HarmonyStackHeader } : {}),
+                    ...(isHarmony ? { header: HarmonyStackHeader } : {}),
                   }}
                 >
                   <Stack.Screen name="+not-found" />
                   <Stack.Screen
                     name="toolbox/learning-center/qr-scanner"
-                    options={{ presentation: 'modal', title: '扫码' }}
+                    options={{
+                      presentation: 'modal',
+                      title: '扫码',
+                      // HarmonyOS 直接拉起系统扫码界面，不显示中间页标题栏
+                      ...(isHarmony ? { headerShown: false } : {}),
+                    }}
                   />
                 </Stack>
 
