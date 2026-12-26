@@ -4,8 +4,7 @@ import { type LayoutRectangle, View } from 'react-native';
 import EmptyScheduleItem from './empty-schedule-item';
 import ScheduleItem from './schedule-item';
 
-import { useTheme } from '@/components/app-theme-provider';
-import { useCoursePageSetting } from '@/context/course-page';
+import { useAppConfig } from '@/context/app-config';
 import {
   COURSE_TYPE,
   COURSE_WITHOUT_ATTENDANCE,
@@ -39,8 +38,7 @@ const CalendarCol: React.FC<CalendarColProps> = ({ week, schedulesOnDay, flatLis
     () => Math.max(SCHEDULE_ITEM_MIN_HEIGHT, Math.floor(flatListLayout.height / 11)),
     [flatListLayout.height],
   );
-  const setting = useCoursePageSetting();
-  const { courseColorScheme } = useTheme();
+  const setting = useAppConfig(state => state.course);
 
   // 根据当前周数和星期几，筛选出当天的课程
   // 并进行整合，生成一个用于渲染的数据结构
@@ -174,7 +172,7 @@ const CalendarCol: React.FC<CalendarColProps> = ({ week, schedulesOnDay, flatLis
     week,
   ]);
 
-  const { colors } = coursePalettes[courseColorScheme ?? setting.colorScheme];
+  const { colors } = coursePalettes[setting.colorScheme];
 
   return (
     <View className="flex flex-shrink-0 flex-grow flex-col" style={{ width: flatListLayout.width / 7 }}>

@@ -25,13 +25,13 @@ import PageContainer from '@/components/page-container';
 import PickerModal from '@/components/picker-modal';
 import { queryClient } from '@/components/query-provider';
 import { Text } from '@/components/ui/text';
-import { CoursePageProvider } from '@/context/course-page';
+import { useCourseConfig } from '@/context/app-config';
 import useApiRequest from '@/hooks/useApiRequest';
 import { useCoursePageData, type CoursePageData } from '@/hooks/useCourseDataSuspense';
 import { useRefreshCourseTable } from '@/hooks/useRefreshCourseTable';
 import { useSafeResponseSolve } from '@/hooks/useSafeResponseSolve';
 import { COURSE_PAGE_ALL_DATA_KEY, FRIEND_COURSE_KEY, FRIEND_LIST_KEY } from '@/lib/constants';
-import { CourseCache, getCourseSetting } from '@/lib/course';
+import { CourseCache } from '@/lib/course';
 import { mergeCourseSchedulesByDay } from '@/lib/course-schedule';
 import { getFirstDateByWeek } from '@/lib/locate-date';
 import { NotificationManager } from '@/lib/notification';
@@ -291,7 +291,7 @@ function HomePageContent({
   );
 
   return (
-    <CoursePageProvider value={{ setting: coursePageData.setting }}>
+    <>
       <Tabs.Screen
         options={{
           headerBackground,
@@ -328,7 +328,7 @@ function HomePageContent({
         selectedFriendId={selectedFriendId}
         onSelectFriend={setSelectedFriendId}
       />
-    </CoursePageProvider>
+    </>
   );
 }
 
@@ -337,7 +337,8 @@ export default function HomePage() {
   const { refreshCourseTable, isRefreshing: isCourseRefreshing } = useRefreshCourseTable();
   const isRefreshing = isPageRefreshing || isCourseRefreshing;
   const [selectedFriendId, setSelectedFriendId] = useState<string | undefined>(undefined);
-  const prevSettingsRef = useRef<string | null>(null);
+  const { course: courseConfig, hydrated: isConfigHydrated } = useCourseConfig();
+  const prevReloadKeyRef = useRef<{ selectedSemester: string; exportExamToCourseTable: boolean } | null>(null);
 
   const { handleError } = useSafeResponseSolve();
 
@@ -355,44 +356,40 @@ export default function HomePage() {
     return () => clearTimeout(initNotification);
   }, []);
 
-  // 监听页面 focus，检测设置变化
-  useFocusEffect(
-    useCallback(() => {
-      const checkSettingsChange = async () => {
-        const currentSettings = await getCourseSetting();
-        const currentSettingsStr = JSON.stringify({ ...currentSettings, colorScheme: undefined });
+  // 仅在真正影响课表数据源的配置（切换学期 / 开启导入考场）变化时刷新课表数据；
+  // 配色、隐藏免听、显示非本周课程等展示类配置已由 CalendarCol 直接响应式订阅生效。
+  useEffect(() => {
+    if (!isConfigHydrated) return;
 
-        // 首次加载时保存设置
-        if (prevSettingsRef.current === null) {
-          prevSettingsRef.current = currentSettingsStr;
-          return;
+    const current = {
+      selectedSemester: courseConfig.selectedSemester,
+      exportExamToCourseTable: courseConfig.exportExamToCourseTable,
+    };
+    const prev = prevReloadKeyRef.current;
+    prevReloadKeyRef.current = current;
+
+    if (!prev) return;
+
+    const semesterChanged = prev.selectedSemester !== '' && current.selectedSemester !== prev.selectedSemester;
+    const examImportEnabled = !prev.exportExamToCourseTable && current.exportExamToCourseTable;
+
+    if (!semesterChanged && !examImportEnabled) return;
+
+    console.log('Course data settings changed, invalidating course query');
+    setIsRefreshing(true);
+    queryClient
+      .invalidateQueries({ queryKey: [COURSE_PAGE_ALL_DATA_KEY] })
+      .catch((error: any) => {
+        console.error('Settings refresh failed:', error);
+        const data = handleError(error) as { code: string; message: string };
+        if (data) {
+          toast.error(data.message ? data.message : '刷新失败，请稍后再试');
         }
-
-        // 检测设置是否变化
-        if (prevSettingsRef.current !== currentSettingsStr) {
-          console.log('Settings changed, refreshing course data');
-          prevSettingsRef.current = currentSettingsStr;
-
-          // 显示刷新图标并刷新数据
-          if (isRefreshing) return;
-          setIsRefreshing(true);
-          try {
-            await queryClient.invalidateQueries({ queryKey: [COURSE_PAGE_ALL_DATA_KEY] });
-          } catch (error: any) {
-            console.error('Settings refresh failed:', error);
-            const data = handleError(error) as { code: string; message: string };
-            if (data) {
-              toast.error(data.message ? data.message : '刷新失败，请稍后再试');
-            }
-          } finally {
-            setIsRefreshing(false);
-          }
-        }
-      };
-
-      checkSettingsChange();
-    }, [isRefreshing, handleError]),
-  );
+      })
+      .finally(() => {
+        setIsRefreshing(false);
+      });
+  }, [isConfigHydrated, courseConfig.selectedSemester, courseConfig.exportExamToCourseTable, handleError]);
 
   const onRefresh = useCallback(async () => {
     if (isRefreshing) return;
@@ -422,7 +419,12 @@ export default function HomePage() {
         refreshControl={<RefreshControl refreshing={isRefreshing} onRefresh={onRefresh} />}
         contentContainerClassName="flex-1"
       >
-        <CourseErrorBoundary handleError={handleError}>
+        <CourseErrorBoundary
+          handleError={handleError}
+          onReset={() => {
+            queryClient.resetQueries({ queryKey: [COURSE_PAGE_ALL_DATA_KEY] });
+          }}
+        >
           <Suspense fallback={<Loading />}>
             <HomePageContent selectedFriendId={selectedFriendId} setSelectedFriendId={setSelectedFriendId} />
           </Suspense>

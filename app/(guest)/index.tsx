@@ -23,9 +23,9 @@ import SplashImage from '@/assets/images/splash.png';
 import SplashLogoIcon from '@/assets/images/splash_logo.png';
 
 import { useRedirectWithoutHistory } from '@/hooks/useRedirectWithoutHistory';
+import { configStore } from '@/lib/config-store';
 import {
   DATE_FORMAT_DASH,
-  IS_PRIVACY_POLICY_AGREED,
   SPLASH_DATE,
   SPLASH_DISPLAY_COUNT,
   SPLASH_ID,
@@ -218,8 +218,8 @@ export default function SplashScreen() {
 
   const checkAndShowPrivacyAgree = useCallback(async () => {
     console.log('checkAndShowPrivacyAgree');
-    const privacyAgree = await AsyncStorage.getItem(IS_PRIVACY_POLICY_AGREED);
-    if (privacyAgree) {
+    await configStore.ready();
+    if (configStore.getConfig().privacyAgreed) {
       onPrivacyAgree();
       return;
     }
@@ -375,7 +375,7 @@ export default function SplashScreen() {
             </AlertDialogCancel>
             <AlertDialogAction
               onPress={async () => {
-                await AsyncStorage.setItem(IS_PRIVACY_POLICY_AGREED, 'true');
+                await configStore.setPrivacyAgreed(true);
                 onPrivacyAgree();
               }}
             >

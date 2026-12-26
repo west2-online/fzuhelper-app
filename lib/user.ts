@@ -3,15 +3,10 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { RejectEnum } from '@/api/enum';
 import { getApiV1LoginAccessToken } from '@/api/generate';
 import { queryClient } from '@/components/query-provider';
-import {
-  ACCESS_TOKEN_KEY,
-  COURSE_SETTINGS_KEY,
-  EMPTY_ROOM_SELECTED_CAMPUS_KEY,
-  REFRESH_TOKEN_KEY,
-} from '@/lib/constants';
+import { configStore } from '@/lib/config-store';
+import { ACCESS_TOKEN_KEY, REFRESH_TOKEN_KEY } from '@/lib/constants';
 import { get } from '@/modules/native-request';
 import { Buffer } from '@craftzdog/react-native-buffer';
-import { DeviceEventEmitter } from 'react-native';
 import { LOCAL_USER_CREDENTIAL_KEY, LOCAL_USER_INFO_KEY } from './constants';
 import { CourseCache } from './course';
 import UserLogin from './user-login';
@@ -35,7 +30,6 @@ interface SSOCredentials {
 
 export const USER_TYPE_UNDERGRADUATE = 'undergraduate'; // 本科生
 export const USER_TYPE_POSTGRADUATE = 'graduate'; // 研究生
-export const USER_LOGOUT_EVENT = 'fzuhelper:userLogout';
 
 // LocalUser 维护了本地的用户模型，这样可以同时兼容研究生和本科生
 // 同时，通过这个 Class 屏蔽了页面中对于用户的直接操作（如登录和检查 Cookie），这样可以不必在页面中判断用户类型
@@ -294,7 +288,6 @@ export async function logoutUser() {
   await CourseCache.clear(); // 清除课程缓存
   await LocalUser.clear(); // 清除本地用户
   queryClient.clear(); // 清除网络缓存
-  // 避免账号切换残留学期、订阅链接、空教室校区偏好等数据
-  await AsyncStorage.multiRemove([COURSE_SETTINGS_KEY, EMPTY_ROOM_SELECTED_CAMPUS_KEY]);
-  DeviceEventEmitter.emit(USER_LOGOUT_EVENT);
+  // 避免账号切换残留学期、订阅链接、课表配色、空教室校区偏好等数据
+  await configStore.resetUserScoped();
 }

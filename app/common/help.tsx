@@ -2,22 +2,15 @@ import FAQContent from '@/components/faq-content';
 import PageContainer from '@/components/page-container';
 import { Card } from '@/components/ui/card';
 import { Text } from '@/components/ui/text';
+import { useReleaseChannelConfig } from '@/context/app-config';
 import { FAQ_MAP } from '@/lib/FAQ';
-import { getReleaseChannel, ReleaseChannelType } from '@/utils/android-update';
-import { Stack, useFocusEffect } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { Stack } from 'expo-router';
 import { Alert, Linking, Platform, ScrollView } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 export default function HelpPage() {
   const insets = useSafeAreaInsets();
-  const [releaseChannel, setReleaseChannel] = useState<ReleaseChannelType | null>(null);
-
-  useFocusEffect(
-    useCallback(() => {
-      getReleaseChannel().then(setReleaseChannel);
-    }, []),
-  );
+  const { releaseChannel } = useReleaseChannelConfig();
 
   return (
     <>

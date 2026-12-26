@@ -135,9 +135,9 @@ export function useCoursePageData() {
         queryTerm = deConvertSemester(currentTerm.term);
       }
 
-      // 6. 尝试使用缓存数据
-      const cachedSchedules = CourseCache.getCachedData(setting.selectedSemester);
-      if (cachedSchedules) {
+      // 6. 尝试使用缓存数据（仅当当前学期确实存在已加载缓存时走后台刷新，否则走同步加载）
+      if (CourseCache.hasCachedCourses(setting.selectedSemester)) {
+        const cachedSchedules = CourseCache.getCachedData(setting.selectedSemester);
         // 后台异步刷新数据
         loadCourseAndExamData(queryTerm, setting, currentTerm)
           .then(hasChanged => {

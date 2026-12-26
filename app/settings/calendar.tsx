@@ -1,6 +1,6 @@
 import Clipboard from '@react-native-clipboard/clipboard';
 import { Stack } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { toast } from 'sonner-native';
@@ -11,25 +11,14 @@ import PageContainer from '@/components/page-container';
 import { Text } from '@/components/ui/text';
 
 import { getApiV1JwchCourseCalendarToken } from '@/api/generate';
-import type { CourseSetting } from '@/api/interface';
+import { useCourseConfig } from '@/context/app-config';
 import { CALENDAR_SUBSCRIPTION_PREFIX, CALENDAR_SUBSCRIPTION_TOKEN_KEY, EXPIRE_ONE_DAY } from '@/lib/constants';
-import { defaultCourseSetting, getCourseSetting, updateCourseSetting } from '@/lib/course';
 import { pushToWebViewNormal } from '@/lib/webview';
 import { fetchWithCache } from '@/utils/fetch-with-cache';
 
 export default function PersonalInfoListPage() {
-  const [settings, setSettings] = useState<CourseSetting>(defaultCourseSetting);
+  const { course: settings, patchCourse } = useCourseConfig();
   const [switchDisabled, setSwitchDisabled] = useState(false);
-
-  const readSettingsFromStorage = useCallback(async () => {
-    console.log('读取课程设置');
-    setSettings(await getCourseSetting());
-  }, []);
-
-  // 页面加载时读取设置
-  useEffect(() => {
-    readSettingsFromStorage();
-  }, [readSettingsFromStorage]);
 
   const handleSubscribeChange = useCallback(async () => {
     setSwitchDisabled(true);
@@ -43,35 +32,25 @@ export default function PersonalInfoListPage() {
         );
 
         console.log('获取到的订阅地址', resultData.data.data);
-        toast.success('订阅地址获取成功');
-
-        const newValue = {
+        await patchCourse({
           calendarExportEnabled: true,
           calendarSubscribeUrl: CALENDAR_SUBSCRIPTION_PREFIX + resultData.data.data,
-        };
-        setSettings(prevSettings => ({
-          ...prevSettings,
-          ...newValue,
-        }));
-        updateCourseSetting(newValue);
+        });
+        toast.success('订阅地址获取成功');
       } else {
         // 否则清空订阅地址并关闭订阅
-        const newValue = {
+        await patchCourse({
           calendarExportEnabled: false,
           calendarSubscribeUrl: '',
-        };
-        setSettings(prevSettings => ({
-          ...prevSettings,
-          ...newValue,
-        }));
-        updateCourseSetting(newValue);
+        });
       }
     } catch (error) {
       console.error('订阅地址获取失败:', error);
+      toast.error('更新日历订阅设置失败，请重试');
     } finally {
       setSwitchDisabled(false);
     }
-  }, [settings.calendarExportEnabled]);
+  }, [patchCourse, settings.calendarExportEnabled]);
 
   const copySubscribeUrl = useCallback(() => {
     Clipboard.setString(settings.calendarSubscribeUrl);

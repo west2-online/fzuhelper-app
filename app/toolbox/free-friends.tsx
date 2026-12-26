@@ -21,7 +21,6 @@ import PickerModal from '@/components/picker-modal';
 import { queryClient } from '@/components/query-provider';
 import { Button } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
-import { CoursePageProvider } from '@/context/course-page';
 import useApiRequest from '@/hooks/useApiRequest';
 import { useCoursePageData } from '@/hooks/useCourseDataSuspense';
 import { useSafeResponseSolve } from '@/hooks/useSafeResponseSolve';
@@ -364,7 +363,7 @@ function FreeFriendsContent() {
   ]);
 
   return (
-    <CoursePageProvider value={{ setting: coursePageData.setting }}>
+    <>
       <Stack.Screen
         options={{
           title: '约好友',
@@ -397,7 +396,7 @@ function FreeFriendsContent() {
         onConfirm={confirmParticipantSelection}
         onClose={() => setShowParticipantSelector(false)}
       />
-    </CoursePageProvider>
+    </>
   );
 }
 
