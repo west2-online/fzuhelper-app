@@ -2,9 +2,9 @@ import dayjs from 'dayjs';
 import isSameOrAfter from 'dayjs/plugin/isSameOrAfter';
 import isSameOrBefore from 'dayjs/plugin/isSameOrBefore';
 import { CameraView, useCameraPermissions } from 'expo-camera';
-import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
-import { useEffect, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Platform, StyleSheet, View } from 'react-native';
 import { toast } from 'sonner-native';
 
 import PageContainer from '@/components/page-container';
@@ -18,6 +18,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 dayjs.extend(isSameOrAfter);
 dayjs.extend(isSameOrBefore);
 
+const isHarmony = (Platform.OS as string) === 'harmony';
+
 export default function QrScannerPage() {
   const router = useRouter();
   const { appointmentId, callback } = useLocalSearchParams<{
@@ -27,10 +29,11 @@ export default function QrScannerPage() {
   const [hasPermission, setHasPermission] = useState<boolean | null>(null);
   const [scanned, setScanned] = useState(false);
   const [scanning, setScanning] = useState(false);
-  const [permission, requestPermission] = useCameraPermissions();
+  const [permission, requestPermission] = useCameraPermissions({ get: !isHarmony, request: false });
   const api = useLearningCenterApi();
 
   useEffect(() => {
+    if (isHarmony) return;
     (async () => {
       if (!permission) return;
       if (!permission.granted) {
@@ -78,7 +81,7 @@ export default function QrScannerPage() {
     if (callback) {
       // 将扫码结果存入共享状态，返回 WebView 后会自动注入回调
       setWebViewCallback({ func: callback, args: data });
-      router.back();
+      if (!isHarmony) router.back();
       return;
     }
 
@@ -99,15 +102,62 @@ export default function QrScannerPage() {
       await api.signIn(appointmentId);
       toast.success('签到成功');
       // 回到上一页
-      router.back();
+      if (!isHarmony) router.back();
     } catch (error: any) {
-      toast.error(`签到失败(` + appointmentId + `):` + error.data);
+      toast.error(`签到失败(` + appointmentId + `):` + (error?.message ?? error?.data ?? error));
     } finally {
       setScanning(false);
     }
   };
 
+  const handleBarcodeScannedRef = useRef(handleBarcodeScanned);
+  handleBarcodeScannedRef.current = handleBarcodeScanned;
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!isHarmony) return;
+      if (!CameraView.isModernBarcodeScannerAvailable) {
+        toast.error('当前设备不支持扫码');
+        router.back();
+        return;
+      }
+
+      let active = true;
+      let consumed = false;
+      const goBack = () => {
+        if (active) {
+          active = false;
+          router.back();
+        }
+      };
+
+      const subscription = CameraView.onModernBarcodeScanned(event => {
+        if (!active || consumed) return;
+        consumed = true;
+        handleBarcodeScannedRef.current(event).finally(goBack);
+      });
+
+      CameraView.launchScanner({ barcodeTypes: ['qr'] }).catch((error: any) => {
+        if (!active) return;
+        if (error?.code !== 'ERR_CAMERA_SCANNER_CANCELLED') {
+          toast.error('打开扫码失败: ' + (error?.message ?? error));
+        }
+        goBack();
+      });
+
+      return () => {
+        active = false;
+        subscription.remove();
+      };
+    }, [router]),
+  );
+
   const handleScanAgain = () => setScanned(false);
+
+  if (isHarmony) {
+    // HarmonyOS 直接拉起系统扫码界面（ScanKit），此路由不渲染页面 UI。
+    return null;
+  }
 
   if (hasPermission === null || !permission) {
     return (

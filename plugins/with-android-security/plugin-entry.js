@@ -32,9 +32,34 @@ module.exports = function withAndroidSecurity(config) {
     async mod => {
       const app = path.join(mod.modRequest.platformProjectRoot, 'app');
       const source = __dirname;
+      const jniDir = path.join(app, 'src/main/jni');
 
       fs.cpSync(path.join(source, 'security.gradle'), path.join(app, 'security/security.gradle'), { recursive: true });
-      fs.cpSync(path.join(source, 'jni'), path.join(app, 'src/main/jni'), { recursive: true });
+      fs.cpSync(path.join(source, 'jni/security'), path.join(jniDir, 'security'), { recursive: true });
+
+      const cmakePath = path.join(jniDir, 'CMakeLists.txt');
+      if (fs.existsSync(cmakePath)) {
+        let contents = fs.readFileSync(cmakePath, 'utf8');
+        const additions = [];
+        if (!contents.includes('CMAKE_EXPORT_COMPILE_COMMANDS')) {
+          additions.push('set(CMAKE_EXPORT_COMPILE_COMMANDS ON)');
+        }
+        if (!contents.includes('add_subdirectory(security)')) {
+          additions.push('add_subdirectory(security)');
+        }
+        if (!contents.includes('add_dependencies(appmodules fzuhelper_security)')) {
+          additions.push('add_dependencies(appmodules fzuhelper_security)');
+        }
+        if (additions.length > 0) {
+          if (!contents.endsWith('\n')) {
+            contents += '\n';
+          }
+          contents += `\n${additions.join('\n')}\n`;
+          fs.writeFileSync(cmakePath, contents, 'utf8');
+        }
+      } else {
+        fs.cpSync(path.join(source, 'jni/CMakeLists.txt'), cmakePath);
+      }
 
       return mod;
     },

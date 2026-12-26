@@ -98,8 +98,6 @@ const config: ExpoConfigWithHarmony = {
     vendor: 'west2-online',
     versionCode,
     icon: './assets/images/icon.png',
-    targetApiVersion: 24,
-    compatibleSdkVersion: 23,
     permissions: [
       {
         name: 'ohos.permission.ACCELEROMETER',
@@ -174,6 +172,8 @@ const config: ExpoConfigWithHarmony = {
         iosPermissions: ['Camera', 'Calendars', 'Notifications', 'LocationWhenInUse', 'AppTrackingTransparency'],
       },
     ],
+    // 放在 expo-build-properties 之前，确保 withDangerousMod 在 PCH 生成 CMakeLists.txt 之后执行并追加 security 目标
+    './plugins/with-android-security/plugin-entry.js',
     [
       'expo-build-properties',
       {
@@ -188,7 +188,6 @@ const config: ExpoConfigWithHarmony = {
       },
     ],
     './plugins/inject-android-config',
-    './plugins/with-android-security/plugin-entry.js',
     [
       './plugins/inject-android-network-security-config',
       { networkSecurityConfig: './assets/configs/network_security_config.xml', enable: true },
@@ -290,12 +289,23 @@ const config: ExpoConfigWithHarmony = {
     '@expo-harmony/expo-system-ui',
     '@expo-harmony/expo-navigation-bar',
     '@expo-harmony/expo-sharing',
+    [
+      '@expo-harmony/expo-build-properties',
+      {
+        harmony: {
+          targetSdkVersion: 24,
+          compatibleSdkVersion: 23,
+          ...(process.env.CI === 'true' ? { abiFilters: ['arm64-v8a'] } : {}),
+        },
+      },
+    ],
     require.resolve('./plugins/with-harmony.js'),
     require.resolve('./modules/fzuhelper-quick-actions/app.plugin.js'),
     // Base mods must be registered last.
     '@expo-harmony/prebuild-config',
   ],
   experiments: {
+    outOfTreePlatforms: true,
     typedRoutes: true,
   },
   extra: {

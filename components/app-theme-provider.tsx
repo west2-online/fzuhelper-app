@@ -1,4 +1,4 @@
-import { DarkTheme, DefaultTheme, ThemeProvider as ReactNavigationThemeProvider } from '@react-navigation/native';
+import { DarkTheme, DefaultTheme, ThemeProvider as ReactNavigationThemeProvider } from 'expo-router/react-navigation';
 import { colorScheme } from 'nativewind';
 import React, { createContext, useCallback, useContext, useEffect, useMemo } from 'react';
 import { ImageSourcePropType, useColorScheme as useSystemColorScheme, type ColorSchemeName } from 'react-native';
