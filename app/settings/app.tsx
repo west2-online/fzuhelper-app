@@ -1,8 +1,8 @@
 import { CommonSettingsManager } from '@/lib/common-settings';
+import { configStore } from '@/lib/config-store';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as FileSystem from 'expo-file-system/legacy';
 import { Link, Stack } from 'expo-router';
-import { useEffect, useState } from 'react';
 import { Alert, Linking, Platform } from 'react-native';
 import { ScrollView } from 'react-native-gesture-handler';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -13,17 +13,17 @@ import PageContainer from '@/components/page-container';
 import { Text } from '@/components/ui/text';
 
 import LabelSwitch from '@/components/label-switch';
+import { useReleaseChannelConfig } from '@/context/app-config';
 import { useLogoutAll } from '@/hooks/useLogoutAll';
 import { useRedirectWithoutHistory } from '@/hooks/useRedirectWithoutHistory';
 import { SSOlogoutAndCleanData } from '@/lib/sso';
 import { logoutUser } from '@/lib/user';
 import { getWebViewHref } from '@/lib/webview';
-import { getReleaseChannel, storeReleaseChannel } from '@/utils/android-update';
 
 export default function SettingPage() {
   const redirect = useRedirectWithoutHistory();
   const logoutAll = useLogoutAll();
-  const [releaseChannel, setReleaseChannel] = useState<string | null>('release'); // (仅 Android) 发布渠道
+  const { releaseChannel, setReleaseChannel } = useReleaseChannelConfig(); // (仅 Android) 发布渠道
 
   // 清除数据
   const handleClearData = () => {
@@ -38,6 +38,7 @@ export default function SettingPage() {
         onPress: async () => {
           await AsyncStorage.clear(); // 清空 AsyncStorage
           await logoutUser(); // 清除用户数据
+          await configStore.resetAll(); // 同步重置全部本地配置内存态与壁纸文件
           try {
             await FileSystem.deleteAsync(FileSystem.cacheDirectory as string, { idempotent: true }); // 清除系统缓存
           } catch (error) {
@@ -105,17 +106,15 @@ export default function SettingPage() {
     );
   };
 
-  const handleChangeReleaseChannelAndroid = () => {
+  const handleChangeReleaseChannelAndroid = async () => {
     const newChannel = releaseChannel === 'beta' ? 'release' : 'beta';
-    setReleaseChannel(newChannel);
-    storeReleaseChannel(newChannel);
-  };
-
-  useEffect(() => {
-    if (Platform.OS === 'android') {
-      getReleaseChannel().then(setReleaseChannel);
+    try {
+      await setReleaseChannel(newChannel);
+    } catch (error) {
+      console.error('保存发布渠道失败:', error);
+      toast.error('保存设置失败，请重试');
     }
-  }, []);
+  };
 
   // 添加重置忽略设置的函数
   const handleResetIgnoredAlerts = () => {

@@ -1,12 +1,11 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
-
 import { getApiV1JwchAcademicScores, getApiV1JwchClassroomExam } from '@/api/generate';
+import { configStore } from '@/lib/config-store';
 import ExpoUmengModule from '@/modules/umeng-bridge';
 import { md5 } from '@/utils/crypto';
 import { fetchWithCache } from '@/utils/fetch-with-cache';
 import { Platform } from 'react-native';
 import { check, PERMISSIONS, request, RESULTS } from 'react-native-permissions';
-import { ALLOW_PUSH_EVENT_KEYS, EXAM_ROOM_KEY, EXPIRE_ONE_DAY, GRADE_LIST_KEY, UMENG_JWCH_PUSH_TAG } from './constants';
+import { EXAM_ROOM_KEY, EXPIRE_ONE_DAY, GRADE_LIST_KEY, UMENG_JWCH_PUSH_TAG } from './constants';
 import { getCourseSetting } from './course';
 
 // Notification Manager 负责统筹管理 App 的通知交互，如 tag 上报等内容
@@ -101,15 +100,12 @@ export class NotificationManager {
    * @description 更新通知设置，在通知设置页面保存设置也需要调用这个函数
    */
   public static async loadSettings() {
-    const data = await AsyncStorage.getItem(ALLOW_PUSH_EVENT_KEYS);
-    console.log('loadSettings:', data);
-    if (data) {
-      const settings = JSON.parse(data);
-      this.allowJWCHTeachingNotice = settings.allowJWCHTeachingNotice;
-      this.allowGradeUpdateNotice = settings.allowGradeUpdateNotice;
-      this.allowExamNotice = settings.allowExamNotice;
-    }
-    // 如果 data 不存在，通常是第一次启动，那么就不需要做任何事情，因为默认就已经是 false 了
+    await configStore.ready();
+    const settings = configStore.getConfig().notifications;
+    console.log('loadSettings:', settings);
+    this.allowJWCHTeachingNotice = settings.allowJWCHTeachingNotice;
+    this.allowGradeUpdateNotice = settings.allowGradeUpdateNotice;
+    this.allowExamNotice = settings.allowExamNotice;
   }
 
   // 计算考场的摘要，用作 flag，返回的是所有需要考试的摘要数组

@@ -16,6 +16,7 @@ import { AppThemeProvider } from '@/components/app-theme-provider';
 import { DownloadProgress } from '@/components/download-progress';
 import { QueryProvider } from '@/components/query-provider';
 
+import { AppConfigProvider } from '@/context/app-config';
 import { LearningCenterContextProvider } from '@/context/learning-center';
 import { HARMONY_HEADER_RIGHT_CONTAINER_STYLE, StackNavigatorScreenOptions } from '@/lib/constants';
 
@@ -48,36 +49,38 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider initialMetrics={initialWindowMetrics}>
       <QueryProvider>
-        <AppThemeProvider>
-          <KeyboardProvider>
-            <GestureHandlerRootView style={styles.root}>
-              <LearningCenterContextProvider>
-                <Stack
-                  screenOptions={{
-                    ...StackNavigatorScreenOptions,
-                    ...(isHarmony ? { header: HarmonyStackHeader } : {}),
-                  }}
-                >
-                  <Stack.Screen name="+not-found" />
-                  <Stack.Screen
-                    name="toolbox/learning-center/qr-scanner"
-                    options={{
-                      presentation: 'modal',
-                      title: '扫码',
-                      // HarmonyOS 直接拉起系统扫码界面，不显示中间页标题栏
-                      ...(isHarmony ? { headerShown: false } : {}),
+        <AppConfigProvider>
+          <AppThemeProvider>
+            <KeyboardProvider>
+              <GestureHandlerRootView style={styles.root}>
+                <LearningCenterContextProvider>
+                  <Stack
+                    screenOptions={{
+                      ...StackNavigatorScreenOptions,
+                      ...(isHarmony ? { header: HarmonyStackHeader } : {}),
                     }}
-                  />
-                </Stack>
+                  >
+                    <Stack.Screen name="+not-found" />
+                    <Stack.Screen
+                      name="toolbox/learning-center/qr-scanner"
+                      options={{
+                        presentation: 'modal',
+                        title: '扫码',
+                        // HarmonyOS 直接拉起系统扫码界面，不显示中间页标题栏
+                        ...(isHarmony ? { headerShown: false } : {}),
+                      }}
+                    />
+                  </Stack>
 
-                <Toaster position="top-center" duration={2500} offset={100} style={toastStyle} />
-                <PortalHost />
-                <StatusBar />
-                <DownloadProgress />
-              </LearningCenterContextProvider>
-            </GestureHandlerRootView>
-          </KeyboardProvider>
-        </AppThemeProvider>
+                  <Toaster position="top-center" duration={2500} offset={100} style={toastStyle} />
+                  <PortalHost />
+                  <StatusBar />
+                  <DownloadProgress />
+                </LearningCenterContextProvider>
+              </GestureHandlerRootView>
+            </KeyboardProvider>
+          </AppThemeProvider>
+        </AppConfigProvider>
       </QueryProvider>
     </SafeAreaProvider>
   );

@@ -1,8 +1,7 @@
 import type { VersionAndroidResponse_Data } from '@/api/backend';
 import { getApiV2VersionAndroid } from '@/api/generate';
-import { ANDROID_RELEASE_CHANNEL_KEY } from '@/lib/constants';
+import { configStore } from '@/lib/config-store';
 import fileCache from '@/utils/file-cache';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Alert } from 'react-native';
 import DeviceInfo from 'react-native-device-info';
 import { useDownloadStore } from './download-manager';
@@ -69,12 +68,12 @@ const showAndroidUpdateDialog = (data: VersionAndroidResponse_Data) => {
 export type ReleaseChannelType = 'release' | 'beta';
 
 export const getReleaseChannel = async (): Promise<ReleaseChannelType> => {
-  const storedChannel = (await AsyncStorage.getItem(ANDROID_RELEASE_CHANNEL_KEY)) as ReleaseChannelType | null;
-  return storedChannel ?? 'release';
+  await configStore.ready();
+  return configStore.getConfig().releaseChannel;
 };
 
 export const storeReleaseChannel = async (channel: ReleaseChannelType) => {
-  await AsyncStorage.setItem(ANDROID_RELEASE_CHANNEL_KEY, channel);
+  await configStore.setReleaseChannel(channel);
 };
 
 const checkAndroidUpdate = async (handleError: (error: any) => any, callbacks?: UpdateCallbacks) => {

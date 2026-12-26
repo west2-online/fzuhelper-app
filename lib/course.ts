@@ -2,13 +2,13 @@ import type { JwchCourseListResponse_Course, JwchCourseListResponse_CourseSchedu
 import { getApiV1JwchClassroomExam, getApiV1TermsList, getApiV2JwchCourseList } from '@/api/generate';
 import type { CourseSetting } from '@/api/interface';
 import { queryClient } from '@/components/query-provider';
+import { configStore, DEFAULT_COURSE_CONFIG } from '@/lib/config-store';
 import {
   CLASS_BREAK_EVENING,
   CLASS_BREAK_NOON,
   CLASS_SCHEDULES_MINUTES,
   COURSE_CURRENT_CACHE_KEY,
   COURSE_DATA_V2_KEY,
-  COURSE_SETTINGS_KEY,
   COURSE_TERMS_LIST_KEY,
   COURSE_WIDGET_DEBUG_SCENARIO_KEY,
   CourseType,
@@ -16,7 +16,7 @@ import {
   EXAM_ROOM_KEY,
   IOS_APP_GROUP,
 } from '@/lib/constants';
-import { coursePalettes, DEFAULT_COURSE_COLOR_SCHEME } from '@/lib/palettes';
+import { coursePalettes } from '@/lib/palettes';
 import { setWidgetData } from '@/modules/native-widget';
 import { MergedExamData } from '@/types/academic';
 import type { PartiallyOptional } from '@/types/utils';
@@ -237,6 +237,13 @@ export class CourseCache {
       filteredData[dayIndex] = courses.filter(course => !course.semester || course.semester === selectedSemester);
     }
     return filteredData;
+  }
+
+  /**
+   * 判断指定学期是否已有已加载的课程缓存（避免空对象 {} 被误判为有缓存）
+   */
+  public static hasCachedCourses(semester: string): boolean {
+    return this.semester === semester && this.cachedData !== null;
   }
 
   /**
@@ -925,31 +932,14 @@ const parseTimeToClass = (timeRange: string): { startClass: number; endClass: nu
 
 // 课程设置
 
-export const defaultCourseSetting: CourseSetting = {
-  colorScheme: DEFAULT_COURSE_COLOR_SCHEME,
-  selectedSemester: '',
-  calendarExportEnabled: false,
-  showNonCurrentWeekCourses: false,
-  exportExamToCourseTable: true,
-  hiddenCoursesWithoutAttendances: false,
-  calendarSubscribeUrl: '',
-};
+export const defaultCourseSetting: CourseSetting = DEFAULT_COURSE_CONFIG;
 
 /**
  * 读取课程设置，如果用户没有修改过则返回默认值
  */
 export const getCourseSetting = async (): Promise<CourseSetting> => {
-  const settingJson = await AsyncStorage.getItem(COURSE_SETTINGS_KEY);
-
-  // 始终做合并操作，避免因用户未调整设置/后期有新设置加入而JSON中尚不存在，导致没有默认值
-  const setting = {
-    ...defaultCourseSetting,
-    ...(settingJson ? (JSON.parse(settingJson) as Partial<CourseSetting>) : {}),
-  };
-  if (!Object.keys(coursePalettes).includes(setting.colorScheme)) {
-    setting.colorScheme = DEFAULT_COURSE_COLOR_SCHEME;
-  }
-  return setting;
+  await configStore.ready();
+  return { ...configStore.getConfig().course };
 };
 
 /**
@@ -958,7 +948,7 @@ export const getCourseSetting = async (): Promise<CourseSetting> => {
  * @param newSetting - 改动部分的设置，不要传入getCourseSetting返回的完整设置
  */
 export const updateCourseSetting = (newSetting: Partial<CourseSetting>): Promise<void> =>
-  AsyncStorage.mergeItem(COURSE_SETTINGS_KEY, JSON.stringify(newSetting));
+  configStore.patchCourse(newSetting);
 
 // 强制刷新数据（即不使用本地缓存）
 // refreshJwch 仅控制是否强制刷新教务处数据，为 false 时仍获取最新的云端自定义课程
