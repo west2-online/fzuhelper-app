@@ -172,6 +172,8 @@ const config: ExpoConfigWithHarmony = {
         iosPermissions: ['Camera', 'Calendars', 'Notifications', 'LocationWhenInUse', 'AppTrackingTransparency'],
       },
     ],
+    // 放在 expo-build-properties 之前，确保 withDangerousMod 在 PCH 生成 CMakeLists.txt 之后执行并追加 security 目标
+    './plugins/with-android-security/plugin-entry.js',
     [
       'expo-build-properties',
       {
@@ -186,7 +188,6 @@ const config: ExpoConfigWithHarmony = {
       },
     ],
     './plugins/inject-android-config',
-    './plugins/with-android-security/plugin-entry.js',
     [
       './plugins/inject-android-network-security-config',
       { networkSecurityConfig: './assets/configs/network_security_config.xml', enable: true },
