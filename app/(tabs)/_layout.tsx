@@ -4,7 +4,7 @@ import * as QuickActions from 'expo-quick-actions';
 import { useQuickActionRouting } from 'expo-quick-actions/router';
 import { Stack, Tabs, useNavigation } from 'expo-router';
 import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
-import { Alert, AppState, Platform, StyleSheet, View } from 'react-native';
+import { Alert, AppState, Platform, Pressable, StyleSheet, View } from 'react-native';
 
 import { getQuickActionItems, type QuickActionPlatform } from '@/config/quick-actions';
 
@@ -106,6 +106,8 @@ export default function TabLayout() {
             (Platform.OS as string) === 'harmony' ? HARMONY_HEADER_RIGHT_CONTAINER_STYLE : undefined,
           tabBarAllowFontScaling: false,
           tabBarPosition: 'bottom',
+          // eslint-disable-next-line react/no-unstable-nested-components
+          tabBarButton: ({ ref: _ref, ...props }) => <Pressable {...(props as any)} android_ripple={null} />,
           tabBarStyle: { position: 'absolute', elevation: 0 },
           // eslint-disable-next-line react/no-unstable-nested-components
           tabBarBackground: () =>
@@ -126,7 +128,6 @@ export default function TabLayout() {
           name="index"
           options={{
             title: '课程',
-            href: '/',
             // eslint-disable-next-line react/no-unstable-nested-components
             tabBarIcon: ({ focused }) => <CourseTabBarIcon isSelected={focused} isDark={isDarkTheme} />,
           }}
@@ -135,7 +136,6 @@ export default function TabLayout() {
           name="toolbox"
           options={{
             title: '工具箱',
-            href: '/toolbox',
             // eslint-disable-next-line react/no-unstable-nested-components
             tabBarIcon: ({ focused }) => <ToolboxTabBarIcon isSelected={focused} isDark={isDarkTheme} />,
           }}
@@ -144,7 +144,6 @@ export default function TabLayout() {
           name="qrcode"
           options={{
             title: '一码通',
-            href: '/qrcode',
             // eslint-disable-next-line react/no-unstable-nested-components
             tabBarIcon: ({ focused }) => <QRCodeTabBarIcon isSelected={focused} isDark={isDarkTheme} />,
           }}
@@ -153,7 +152,6 @@ export default function TabLayout() {
           name="user"
           options={{
             title: '我的',
-            href: '/user',
             // eslint-disable-next-line react/no-unstable-nested-components
             tabBarIcon: ({ focused }) => <UserTabBarIcon isSelected={focused} isDark={isDarkTheme} />,
           }}
