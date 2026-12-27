@@ -1,5 +1,5 @@
 import type { JwchCourseListResponse_Course, JwchCourseListResponse_CourseScheduleRule } from '@/api/backend';
-import { getApiV1JwchClassroomExam, getApiV1TermsList, getApiV2JwchCourseList } from '@/api/generate';
+import { getApiV1TermsList, getApiV2JwchCourseList } from '@/api/generate';
 import type { CourseSetting } from '@/api/interface';
 import { queryClient } from '@/components/query-provider';
 import { configStore, DEFAULT_COURSE_CONFIG } from '@/lib/config-store';
@@ -13,7 +13,6 @@ import {
   COURSE_WIDGET_DEBUG_SCENARIO_KEY,
   CourseType,
   DATETIME_SECOND_FORMAT,
-  EXAM_ROOM_KEY,
   IOS_APP_GROUP,
 } from '@/lib/constants';
 import { coursePalettes } from '@/lib/palettes';
@@ -981,15 +980,7 @@ export const forceRefreshCourseDataWithCustomSync = async (
 
   // 考场信息
   if ((await getCourseSetting()).exportExamToCourseTable) {
-    const examData = await fetchWithCache(
-      [EXAM_ROOM_KEY, queryTerm],
-      () => getApiV1JwchClassroomExam({ term: queryTerm }).then(r => r.data.data),
-      {
-        staleTime: 0,
-      },
-    );
-
-    const formattedExamData = formatExamData(examData);
+    const formattedExamData = formatExamData(data.data.data.exams ?? []);
     const termsList = await fetchWithCache([COURSE_TERMS_LIST_KEY], () => getApiV1TermsList(), {
       staleTime: 0,
     });
