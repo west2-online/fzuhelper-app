@@ -146,7 +146,7 @@ export async function getApiV1JwchTermList(options?: {
   );
 }
 
-/** 指定学期课表  v2 数据源：我的选课、自定义课表 GET /api/v2/jwch/course/list https://apifox.com/web/project/3275694/apis/api-503276418-run */
+/** 指定学期课表  v2 数据源：我的选课、自定义课表 GET /api/v2/jwch/course/list https://app.apifox.com/web/project/3275694/apis/api-503276418-run */
 export async function getApiV2JwchCourseList(
   // 叠加生成的Param类型 (非body参数openapi默认没有生成对象)
   params: API.getApiV2JwchCourseListParams,
@@ -193,6 +193,14 @@ export async function getApiV2JwchCourseList(
         double: boolean;
         color: string;
         remark?: string;
+      }[];
+      exams: {
+        name: string;
+        credit: string;
+        teacher: string;
+        location: string;
+        time: string;
+        date: string;
       }[];
     };
   }>('/api/v2/jwch/course/list', {
