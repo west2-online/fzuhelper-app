@@ -16,17 +16,17 @@ import type { CourseSetting } from '@/api/interface';
 import LastUpdateTime from '@/components/last-update-time';
 import { useCourseConfig } from '@/context/app-config';
 import useApiRequest from '@/hooks/useApiRequest';
+import { useRefreshCourseTable } from '@/hooks/useRefreshCourseTable';
 import { useSafeResponseSolve } from '@/hooks/useSafeResponseSolve';
 import { JWCH_TERM_LIST_KEY } from '@/lib/constants';
 import { CourseCache } from '@/lib/course';
-import { forceRefreshCourseData } from '@/lib/custom-course-sync';
 import { convertSemester, deConvertSemester } from '@/lib/locate-date';
 import { coursePalettes } from '@/lib/palettes';
 import { LocalUser, USER_TYPE_POSTGRADUATE } from '@/lib/user';
 
 export default function CourseSettingPage() {
   const [isPickerVisible, setPickerVisible] = useState(false);
-  const [isRefreshing, setIsRefreshing] = useState(false);
+  const { refreshCourseTable, isRefreshing } = useRefreshCourseTable();
   const { course: settings, patchCourse } = useCourseConfig();
   const { handleError } = useSafeResponseSolve();
   const [isLoadingSemester, setLoadingSemester] = useState(false);
@@ -100,10 +100,8 @@ export default function CourseSettingPage() {
 
   const handleForceRefresh = useCallback(async () => {
     if (isRefreshing) return;
-    setIsRefreshing(true);
     try {
-      let queryTerm = settings.selectedSemester;
-      await forceRefreshCourseData(queryTerm);
+      await refreshCourseTable(true);
       toast.success('刷新成功');
     } catch (error: any) {
       const data = handleError(error) as { code: string; message: string };
@@ -111,10 +109,8 @@ export default function CourseSettingPage() {
       if (data) {
         toast.error(data.message ? data.message : '未知错误');
       }
-    } finally {
-      setIsRefreshing(false);
     }
-  }, [isRefreshing, settings.selectedSemester, handleError]);
+  }, [isRefreshing, refreshCourseTable, handleError]);
 
   // 控制导出到本地日历
   const handleExportToCalendar = useCallback(async () => {
