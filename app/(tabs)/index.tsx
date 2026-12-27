@@ -375,7 +375,13 @@ export default function HomePage() {
 
     if (!semesterChanged && !examImportEnabled) return;
 
-    console.log('Course data settings changed, invalidating course query');
+    if (semesterChanged) {
+      console.log('Semester changed, resetting course query');
+      queryClient.resetQueries({ queryKey: [COURSE_PAGE_ALL_DATA_KEY] });
+      return;
+    }
+
+    console.log('Exam import enabled, invalidating course query');
     setIsRefreshing(true);
     queryClient
       .invalidateQueries({ queryKey: [COURSE_PAGE_ALL_DATA_KEY] })

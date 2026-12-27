@@ -2,16 +2,10 @@ import { useSuspenseQuery } from '@tanstack/react-query';
 import { toast } from 'sonner-native';
 
 import type { TermsListResponse_Term } from '@/api/backend';
-import { getApiV1JwchClassroomExam, getApiV1TermsList, getApiV2JwchCourseList } from '@/api/generate';
+import { getApiV1TermsList, getApiV2JwchCourseList } from '@/api/generate';
 import type { CourseSetting } from '@/api/interface';
 import { queryClient } from '@/components/query-provider';
-import {
-  COURSE_DATA_V2_KEY,
-  COURSE_PAGE_ALL_DATA_KEY,
-  COURSE_TERMS_LIST_KEY,
-  EXAM_ROOM_KEY,
-  EXPIRE_ONE_DAY,
-} from '@/lib/constants';
+import { COURSE_DATA_V2_KEY, COURSE_PAGE_ALL_DATA_KEY, COURSE_TERMS_LIST_KEY, EXPIRE_ONE_DAY } from '@/lib/constants';
 import {
   CourseCache,
   EXAM_TYPE,
@@ -62,23 +56,17 @@ async function loadCourseAndExamData(
     hasChanged = true;
   }
 
-  // 如果开启导入考场，则加载考场数据
+  // 如果开启导入考场，则合并课表接口返回的考场数据
   if (setting.exportExamToCourseTable) {
     try {
-      const examData = await fetchWithCache(
-        [EXAM_ROOM_KEY, queryTerm],
-        () => getApiV1JwchClassroomExam({ term: queryTerm }).then(r => r.data.data),
-        { staleTime: EXPIRE_ONE_DAY },
-      );
-
-      const formattedExamData = formatExamData(examData);
+      const formattedExamData = formatExamData(fetchedData.data.data.exams ?? []);
       if (!CourseCache.compareDigest(EXAM_TYPE, formattedExamData)) {
         CourseCache.mergeExamCourses(formattedExamData, currentTerm.start_date, currentTerm.end_date);
         hasChanged = true;
       }
     } catch (error) {
-      console.error('Failed to load exam data:', error);
-      // 考场数据加载失败不影响主流程
+      console.error('Failed to merge exam data:', error);
+      // 考场数据处理失败不影响主流程
     }
   }
 
