@@ -860,6 +860,22 @@ const timeToMinutes = (time: string): number => {
   return hour * 60 + minute;
 };
 
+const findNearestClass = (time: number): number => {
+  let nearestClass = 1;
+  let minDistance = Infinity;
+
+  for (let i = 0; i < CLASS_SCHEDULES_MINUTES.length; i++) {
+    const [classStart, classEnd] = CLASS_SCHEDULES_MINUTES[i];
+    const distance = time < classStart ? classStart - time : time > classEnd ? time - classEnd : 0;
+    if (distance < minDistance) {
+      minDistance = distance;
+      nearestClass = i + 1;
+    }
+  }
+
+  return nearestClass;
+};
+
 /**
  * 根据时间字符串解析对应的课程节次范围。本质是将时间转化为分钟数，然后根据节次时间范围进行推断。
  * @param timeRange 时间范围字符串，格式为 "hh:mm-hh:mm"
@@ -870,6 +886,11 @@ const parseTimeToClass = (timeRange: string): { startClass: number; endClass: nu
   const startTime = timeToMinutes(startTimeStr); // 转换为分钟数
   const endTime = timeToMinutes(endTimeStr); // 转换为分钟数
 
+  if (!Number.isFinite(startTime) || !Number.isFinite(endTime)) {
+    throw new Error('Invalid time range');
+  }
+
+  const maxClass = CLASS_SCHEDULES_MINUTES.length;
   let startClass = -1;
   let endClass = -1;
 
@@ -880,27 +901,18 @@ const parseTimeToClass = (timeRange: string): { startClass: number; endClass: nu
     endClass = 8; // 17:30 - 19:00 为晚间休息
   }
 
-  for (let i = 0; i < CLASS_SCHEDULES_MINUTES.length; i++) {
+  for (let i = 0; i < maxClass; i++) {
     const [classStart, classEnd] = CLASS_SCHEDULES_MINUTES[i];
 
     // 处理开始时间的“四舍五入”规则
     // 例如，当扫描到 10:00 - 12:00 时，我们课表里离 10:00 最近的是 09:15 - 10:00 的课程，以及 10:20 - 11:05 的课程
     // 那此时这个 10:00 应当渲染 10:20 - 12:00 这两门课，所以也是进位问题
-    if (
-      startClass === -1 &&
-      ((startTime >= classStart && startTime <= classEnd) || // 时间在当前节次范围内
-        (startTime >= classStart - OVERTIME_THRESHOLD && startTime < classStart)) // 提前不超过阈值
-    ) {
-      const diffToStart = Math.abs(startTime - classStart); // 距离这节课开始的时间
-
-      if (startTime <= classStart && diffToStart <= OVERTIME_THRESHOLD) {
-        startClass = i + 1; // 提前不超过 30 分钟，允许
-      } else if (startTime > classStart && startTime < classEnd) {
-        if (diffToStart <= OVERTIME_THRESHOLD) {
-          startClass = i + 1; // 退位到当前节次
-        } else {
-          startClass = i + 2; // 进位到下一节课
-        }
+    if (startClass === -1) {
+      if (startTime <= classStart) {
+        startClass = i + 1;
+      } else if (startTime <= classEnd) {
+        const diffToStart = startTime - classStart;
+        startClass = diffToStart <= OVERTIME_THRESHOLD ? i + 1 : Math.min(i + 2, maxClass);
       }
     }
 
@@ -911,19 +923,27 @@ const parseTimeToClass = (timeRange: string): { startClass: number; endClass: nu
       ((endTime >= classStart && endTime <= classEnd) || // 时间在当前节次范围内
         (endTime > classEnd && endTime <= classEnd + OVERTIME_THRESHOLD)) // 超时不超过阈值
     ) {
-      const overtime = endTime - classEnd;
-      if (overtime <= OVERTIME_THRESHOLD) {
-        // 超时不超过 30 分钟，舍去超出部分
-        endClass = i + 1;
-      } else if (i + 1 < CLASS_SCHEDULES_MINUTES.length) {
-        // 超时超过 30 分钟，进一节课
-        endClass = i + 2;
-      }
+      endClass = i + 1;
     }
   }
 
-  if (startClass === -1 || endClass === -1) {
-    throw new Error('Invalid time range');
+  if (startClass === -1) {
+    startClass = maxClass;
+  }
+
+  if (endClass === -1) {
+    if (endTime < CLASS_SCHEDULES_MINUTES[0][0]) {
+      endClass = 1;
+    } else if (endTime > CLASS_SCHEDULES_MINUTES[maxClass - 1][1]) {
+      endClass = maxClass;
+    } else {
+      endClass = findNearestClass(endTime);
+    }
+  }
+
+  if (startClass > endClass) {
+    const nearestClass = findNearestClass((startTime + endTime) / 2);
+    return { startClass: nearestClass, endClass: nearestClass };
   }
 
   return { startClass, endClass };
