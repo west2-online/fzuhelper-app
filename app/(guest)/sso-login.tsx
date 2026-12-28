@@ -89,7 +89,10 @@ const UnifiedLoginPage: React.FC = () => {
       const success = current.userid
         ? await LocalUser.refreshSSO(accountPassword, twoFactorCallback)
         : await LocalUser.loginWithSSO(type, account.trim(), accountPassword, twoFactorCallback);
-      if (!success) return false;
+      if (!success) {
+        console.log('用户取消了SSO登录');
+        return 'cancelled' as const;
+      }
 
       if (Platform.OS === 'android' || (Platform.OS as string) === 'harmony') {
         BuglyModule.setUserId(account.trim());
@@ -103,12 +106,12 @@ const UnifiedLoginPage: React.FC = () => {
       } else {
         redirect('/(tabs)');
       }
-      return true;
+      return 'success' as const;
     } catch (error: any) {
       if (!current.userid) await LocalUser.clear();
       const data = handleError(error) as { code: string; message?: string; msg?: string };
       if (data) Alert.alert('请求失败', data.code + ': ' + (data.message ?? data.msg));
-      return false;
+      return 'failed' as const;
     } finally {
       setIsLoggingIn(false);
     }
@@ -155,8 +158,8 @@ const UnifiedLoginPage: React.FC = () => {
 
       setIsLoggingIn(true); // 禁用按钮
 
-      const isSSOLoginSuccess = await handleSSOLogin();
-      if (!isSSOLoginSuccess) {
+      const result = await handleSSOLogin();
+      if (result === 'failed') {
         setIsBackUpEnabled(true);
         toast.warning('统一身份认证登录失败，请尝试使用网页登录');
       }
@@ -229,6 +232,8 @@ const UnifiedLoginPage: React.FC = () => {
                     </Text>
                   )}
 
+                  {current.userid && !isBackUpEnabled && <View />}
+
                   <Text className="items-end text-primary" onPress={openForgetPassword}>
                     重置密码
                   </Text>
@@ -245,12 +250,6 @@ const UnifiedLoginPage: React.FC = () => {
                     3.
                     教务系统现已升级，请使用统一身份认证平台密码登录。如登录异常，可能是教务系统正在维护，可稍后再试或连接校园网后尝试登录。
                   </Text>
-                  {Platform.OS === 'ios' && (
-                    <Text className="text-base text-text-secondary">
-                      4. 受 iOS
-                      网络策略影响，首次启动可能无法获取验证码，可点击重新获取。如您意外拒绝了网络访问权限，需要手动前往设置打开。
-                    </Text>
-                  )}
                 </View>
               </View>
 

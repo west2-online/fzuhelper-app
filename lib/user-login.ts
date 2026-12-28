@@ -46,10 +46,6 @@ const JWCH_ORIGINS = new Set([
   JWCH_COOKIES_DOMAIN,
 ]);
 
-function fail(data: string): never {
-  throw { type: RejectEnum.NativeLoginFailed, data };
-}
-
 // native-request 会合并多个 Set-Cookie。只有后接键值对的逗号才是分隔符。
 function updateCookies(jar: Map<string, string>, raw: string = '') {
   for (const entry of raw.split(/,\s*(?=[^\s;,=]+=)/)) {
@@ -82,7 +78,10 @@ async function getTicketUrl(service: string, ssoCookie: string) {
     if (url.origin + url.pathname === service && url.searchParams.get('ticket')) return url;
     break;
   }
-  fail('统一身份认证未返回有效的教务登录票据');
+  return rejectWith({
+    type: RejectEnum.NativeLoginFailed,
+    data: '统一身份认证未返回有效的教务登录票据',
+  });
 }
 
 // 这个 UserLogin 同时支持本科生和研究生的登录逻辑。其中本科生登录逻辑较为复杂，研究生的比较简单
@@ -258,7 +257,10 @@ class UserLogin {
     let identifier = '';
     for (let i = 0; i < 8; i++) {
       if (graduate ? url.origin !== YJSY_COOKIES_DOMAIN : !JWCH_ORIGINS.has(url.origin)) {
-        fail('教务系统登录跳转地址异常');
+        return rejectWith({
+          type: RejectEnum.NativeLoginFailed,
+          data: '教务系统登录跳转地址异常',
+        });
       }
       const response = await get(url.href, { Cookie: this.#getCookies() });
       const { headers } = response;
@@ -292,7 +294,10 @@ class UserLogin {
         return { identifier, cookies: this.#getCookies() };
       }
     }
-    fail('教务系统登录失败，请检查学生身份是否正确');
+    return rejectWith({
+      type: RejectEnum.NativeLoginFailed,
+      data: '教务系统登录失败，请检查学生身份是否正确',
+    });
   }
 
   async login(username: string, password: string, _captcha?: string) {
@@ -301,6 +306,7 @@ class UserLogin {
     if (!_captcha) {
       const captchaImage = await this.getCaptcha();
       captcha = await this.autoVerifyCaptcha(captchaImage);
+      console.log('auto verify captcha result:', captcha);
     } else {
       captcha = _captcha;
     }

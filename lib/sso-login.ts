@@ -253,6 +253,7 @@ class SSOLogin {
     let SOURCEID_TGC: string;
     try {
       SOURCEID_TGC = extractKV(loginResp.headers['Set-Cookie'] ?? loginResp.headers['set-cookie'], 'SOURCEID_TGC');
+      console.log('登录成功, SOURCEID_TGC:', SOURCEID_TGC);
     } catch {
       throw {
         type: RejectEnum.NativeLoginFailed,

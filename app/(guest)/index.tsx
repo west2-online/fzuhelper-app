@@ -193,8 +193,7 @@ export default function SplashScreen() {
     console.log('checkLoginStatus');
     if (splashStarted.current) return;
     splashStarted.current = true;
-    const hasAccount = await isAccountExist();
-    if (!hasAccount) {
+    if (!(await isAccountExist())) {
       // 未登录，跳转登录页
       redirect('/(guest)/sso-login');
       return;
