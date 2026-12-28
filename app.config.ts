@@ -84,8 +84,6 @@ const config: ExpoConfigWithHarmony = {
     permissions: [
       'android.permission.REQUEST_INSTALL_PACKAGES',
       'android.permission.CAMERA',
-      'android.permission.READ_CALENDAR',
-      'android.permission.WRITE_CALENDAR',
       'android.permission.ACCESS_COARSE_LOCATION',
       'android.permission.ACCESS_FINE_LOCATION',
     ],
