@@ -1,4 +1,4 @@
-import { Stack, router, useLocalSearchParams } from 'expo-router';
+import { type Href, Stack, router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Platform, StyleSheet, TouchableOpacity, View } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
@@ -97,10 +97,12 @@ const UnifiedLoginPage: React.FC = () => {
       if (Platform.OS === 'android' || (Platform.OS as string) === 'harmony') {
         BuglyModule.setUserId(account.trim());
       }
-      if (current.userid && redirectPath === '/toolbox/learning-center') {
-        router.replace('/toolbox/learning-center');
-      } else if (current.userid && redirectPath === '/toolbox/domitory-repair') {
-        router.replace('/toolbox/domitory-repair');
+      const target =
+        typeof redirectPath === 'string' && redirectPath.startsWith('/') && !redirectPath.startsWith('//')
+          ? (redirectPath as Href)
+          : null;
+      if (current.userid && target) {
+        router.replace(target);
       } else if (current.userid && router.canGoBack()) {
         router.back();
       } else {
@@ -108,7 +110,6 @@ const UnifiedLoginPage: React.FC = () => {
       }
       return 'success' as const;
     } catch (error: any) {
-      if (!current.userid) await LocalUser.clear();
       const data = handleError(error) as { code: string; message?: string; msg?: string };
       if (data) Alert.alert('请求失败', data.code + ': ' + (data.message ?? data.msg));
       return 'failed' as const;

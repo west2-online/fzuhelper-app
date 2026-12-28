@@ -106,28 +106,6 @@ export class LocalUser {
   }
 
   /**
-   * 设置用户，该函数会调用 AsyncStorage 持久化存储
-   * @param type 用户类型，可以使用 USER_TYPE_UNDERGRADUATE 或 USER_TYPE_GRADUATE 两个常量
-   * @param username 登录的学号
-   */
-  private static async setUser(type: string, username: string): Promise<void> {
-    if (!this.isLoaded) {
-      await this.load();
-    }
-    this.password = '';
-    this.type = type;
-    this.userid = username;
-    await AsyncStorage.setItem(
-      LOCAL_USER_INFO_KEY,
-      JSON.stringify({
-        type: this.type,
-        userid: this.userid,
-        password: this.password,
-      }),
-    );
-  }
-
-  /**
    * 设置登录凭证
    * @param identifier 本科生的身份识别用 id，研究生留空会自动填充前缀
    * @param cookie 传递给教务系统的 Cookie
@@ -194,8 +172,7 @@ export class LocalUser {
     if (!ssoCookie) return false;
     const { credentials } = await this.verifyAcademicLogin(type, ssoCookie, account);
     if (version !== this.sessionVersion) return false;
-    await this.saveAcademicLogin(type, account, credentials);
-    await this.saveSSOUser(account, password, ssoCookie);
+    await this.saveAcademicLogin(type, account, credentials, { cookie: ssoCookie, password });
     return true;
   }
 
@@ -210,11 +187,12 @@ export class LocalUser {
   public static async loginWithWebCookie(type: string, ssoCookie: string) {
     const { account, credentials } = await this.verifyAcademicLogin(type, ssoCookie);
     if (!this.userid) {
-      await this.saveAcademicLogin(type, account, credentials);
+      await this.saveAcademicLogin(type, account, credentials, { cookie: ssoCookie });
     } else if (this.userid !== account || this.type !== type) {
       throw { type: RejectEnum.NativeLoginFailed, data: '网页登录账号与当前用户不一致' };
+    } else {
+      await AsyncStorage.setItem(SSO_LOGIN_COOKIE_KEY, ssoCookie);
     }
-    await AsyncStorage.setItem(SSO_LOGIN_COOKIE_KEY, ssoCookie);
     return account;
   }
 
@@ -242,16 +220,49 @@ export class LocalUser {
     return { account, credentials };
   }
 
-  private static async saveAcademicLogin(type: string, account: string, credentials: LoginCredentials) {
+  private static async saveAcademicLogin(
+    type: string,
+    account: string,
+    credentials: LoginCredentials,
+    sso?: { cookie: string; password?: string },
+  ) {
+    // 先携带新教务凭据换取后端 AccessToken，失败时不修改本地已持久化的用户状态
+    await getApiV1LoginAccessToken({
+      headers: {
+        Id: credentials.identifier,
+        Cookies: credentials.cookies,
+      },
+    });
+
     const owner = await AsyncStorage.getItem(CACHE_OWNER_KEY);
     if (owner && owner !== JSON.stringify([type, account])) {
-      await logoutUser();
+      // 切换账号时只清理旧账号业务缓存与旧 SSO 数据，保留刚换取的新 AccessToken
+      await CourseCache.clear();
+      queryClient.clear();
+      await configStore.resetUserScoped();
+      await SSOlogoutAndCleanData();
     }
-    // 通用逻辑，存储登录凭证并获取 AccessToken
-    await this.setUser(type, account);
-    await this.setCredentials(credentials.identifier, credentials.cookies);
-    await getApiV1LoginAccessToken();
+
+    const entries: [string, string][] = [
+      [LOCAL_USER_INFO_KEY, JSON.stringify({ type, userid: account })],
+      [LOCAL_USER_CREDENTIAL_KEY, JSON.stringify(credentials)],
+    ];
+    if (sso) {
+      entries.push([SSO_LOGIN_COOKIE_KEY, sso.cookie]);
+      if (sso.password !== undefined) {
+        entries.push([SSO_LOGIN_USER_KEY, JSON.stringify({ account, password: sso.password })]);
+      }
+    }
+    await AsyncStorage.multiSet(entries);
     if (owner) await AsyncStorage.removeItem(CACHE_OWNER_KEY);
+
+    this.type = type;
+    this.userid = account;
+    this.password = '';
+    this.identifier = credentials.identifier;
+    this.cookies = credentials.cookies;
+    this.needsGraduateLogin = false;
+    this.isLoaded = true;
   }
 
   public static get pendingLogin() {
@@ -277,9 +288,12 @@ export class LocalUser {
       const version = this.sessionVersion;
       const { id, cookies } = await new UserLogin().login(this.userid, this.password);
       if (version !== this.sessionVersion) return;
+      if ((await getUndergraduateStudentId({ identifier: id, cookies })) !== this.userid) {
+        throw { type: RejectEnum.NativeLoginFailed, data: '登录凭证异常，请重新登录' };
+      }
+      await getApiV1LoginAccessToken({ headers: { Id: id, Cookies: cookies } });
+      if (version !== this.sessionVersion) return;
       await this.setCredentials(id, cookies);
-      await this.checkCredentialsAndThrow();
-      await getApiV1LoginAccessToken();
       return;
     }
     const saved = await this.getSavedSSOUser();
@@ -393,6 +407,7 @@ export async function checkCookieSSO(credentials: SSOCredentials) {
 export async function logoutUser() {
   await CourseCache.clear(); // 清除课程缓存
   await LocalUser.clear(); // 清除本地用户
+  await SSOlogoutAndCleanData(); // 清除统一身份认证会话及派生业务数据
   queryClient.clear(); // 清除网络缓存
   // 避免账号切换残留学期、订阅链接、课表配色、空教室校区偏好等数据
   await configStore.resetUserScoped();

@@ -6,7 +6,7 @@ import { SSO_LOGIN_COOKIE_DOMAIN, SSO_LOGIN_URL } from '@/lib/constants';
 import { LocalUser, USER_TYPE_POSTGRADUATE, USER_TYPE_UNDERGRADUATE } from '@/lib/user';
 import BuglyModule from '@/modules/bugly';
 import CookieManager from '@preeternal/react-native-cookie-manager';
-import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
+import { type Href, Stack, useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { useHeaderHeight } from 'expo-router/react-navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Platform, View } from 'react-native';
@@ -17,6 +17,7 @@ import { toast } from 'sonner-native';
 
 export default function WebSSOLoginPage() {
   const router = useRouter();
+  const navigation = useNavigation();
   const redirect = useRedirectWithoutHistory();
   const { handleError } = useSafeResponseSolve();
   const { graduate, redirectPath } = useLocalSearchParams<{
@@ -59,24 +60,30 @@ export default function WebSSOLoginPage() {
       }
       const type = graduate === 'true' ? USER_TYPE_POSTGRADUATE : USER_TYPE_UNDERGRADUATE;
       const account = await LocalUser.loginWithWebCookie(type, 'SOURCEID_TGC=' + tgc);
+      const target =
+        typeof redirectPath === 'string' && redirectPath.startsWith('/') && !redirectPath.startsWith('//')
+          ? (redirectPath as Href)
+          : null;
+      const stackDepth = navigation.getState()?.routes.length ?? 0;
       if (!current.userid) {
         if (Platform.OS === 'android' || (Platform.OS as string) === 'harmony') {
           BuglyModule.setUserId(account);
         }
         redirect('/(tabs)');
-      } else if (redirectPath === '/toolbox/learning-center' || redirectPath === '/toolbox/domitory-repair') {
+      } else if (target) {
+        if (stackDepth >= 2) router.dismiss(1);
+        router.replace(target);
+      } else if (stackDepth > 2) {
         router.dismiss(2);
-        router.push(redirectPath);
       } else {
-        router.dismiss(2);
+        redirect('/(tabs)');
       }
     } catch (error: any) {
-      if (!current.userid) await LocalUser.clear();
       const failure = handleError(error);
       if (failure) toast.error('网页登录失败，请稍后重试');
       router.back();
     }
-  }, [current.userid, graduate, handleError, redirect, redirectPath, router]);
+  }, [current.userid, graduate, handleError, navigation, redirect, redirectPath, router]);
 
   const renderLoading = useCallback(() => {
     return (

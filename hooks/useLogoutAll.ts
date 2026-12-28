@@ -1,11 +1,9 @@
 import { useRedirectWithoutHistory } from '@/hooks/useRedirectWithoutHistory';
-import { SSOlogoutAndCleanData } from '@/lib/sso';
 import { logoutUser } from '@/lib/user';
 import { Alert } from 'react-native';
 
 export async function clearAllLoginData() {
   await logoutUser();
-  await SSOlogoutAndCleanData();
 }
 
 export function useLogoutAll() {

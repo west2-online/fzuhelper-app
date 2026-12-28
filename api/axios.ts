@@ -196,10 +196,10 @@ request.interceptors.request.use(async config => {
     config.headers.Authorization = accessToken;
     config.headers['Access-Token'] = accessToken;
   }
-  if (credentials.identifier) {
+  if (!config.headers.Id && credentials.identifier) {
     config.headers.Id = credentials.identifier;
   }
-  if (credentials.cookies) {
+  if (!config.headers.Cookies && credentials.cookies) {
     config.headers.Cookies = credentials.cookies;
   }
   return config;
