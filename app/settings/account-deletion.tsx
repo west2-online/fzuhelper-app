@@ -47,7 +47,7 @@ export default function AccountDeletionPage() {
     }
 
     setIsProcessing(false);
-    redirect('/(guest)/academic-login');
+    redirect('/(guest)/sso-login');
     Alert.alert('注销申请已提交', `${message}\n\n冷静期内重新登录会自动撤销申请。`, [{ text: '我知道了' }]);
   };
 

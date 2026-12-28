@@ -37,3 +37,4 @@ yarn-error.log
 
 # nixos dev
 .direnv/
+.env.local

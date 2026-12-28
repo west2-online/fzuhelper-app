@@ -36,7 +36,11 @@ let refreshing = false;
 // 用于在刷新 token/cookie 时暂存请求，刷新完毕后重新获取
 let queue: PendingTask[] = [];
 // 白名单，防止重新获取时被拦截
-const WhiteList = ['/api/v1/login/access-token'];
+const WhiteList = [
+  '/api/v1/login/access-token',
+  '/api/v1/launch-screen/screen',
+  '/api/v1/launch-screen/image/point-time',
+];
 
 const refreshToken = async (headers: unknown) => {
   if (!isHeaders(headers)) return;
@@ -77,6 +81,14 @@ request.interceptors.response.use(
       // 鉴权出现问题
       if (data.code === ResultEnum.AuthInvalidCode) {
         return rejectWith({ type: RejectEnum.AuthFailed });
+      }
+
+      if (
+        config.url &&
+        WhiteList.includes(config.url) &&
+        (data.code === ResultEnum.BizJwchCookieExceptionCode || data.code === ResultEnum.AuthAccessExpiredCode)
+      ) {
+        return rejectWith({ type: RejectEnum.NativeLoginFailed, data: '登录验证失败' });
       }
 
       // accessToken 过期
@@ -161,6 +173,7 @@ request.interceptors.response.use(
     return response;
   },
   (error: AxiosError<any, any>) => {
+    if (axios.isCancel(error)) return Promise.reject(error);
     // 请求超时
     if (error.message.indexOf('timeout') !== -1) {
       return rejectWith({ type: RejectEnum.Timeout });
@@ -175,6 +188,14 @@ request.interceptors.response.use(
 );
 
 request.interceptors.request.use(async config => {
+  // 登录接口本身需要携带新教务凭据，不能等待自己的请求完成。
+  if (LocalUser.pendingLogin && !WhiteList.includes(config.url ?? '')) {
+    try {
+      await LocalUser.pendingLogin;
+    } catch {
+      throw new axios.CanceledError('登录未完成');
+    }
+  }
   // 用于 api 鉴权
   const accessToken = await AsyncStorage.getItem(ACCESS_TOKEN_KEY);
   // 用于 本科生/研究生 教务系统

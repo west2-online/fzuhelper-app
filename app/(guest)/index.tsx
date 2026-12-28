@@ -1,9 +1,9 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import dayjs from 'dayjs';
-import { RelativePathString, router, Stack, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { router, Stack, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import * as ExpoSplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, AppState, BackHandler, Image, Linking, Platform, TouchableOpacity, View } from 'react-native';
 
 import {
@@ -49,6 +49,7 @@ export default function SplashScreen() {
   const [shouldShowPrivacyAgree, setShouldShowPrivacyAgree] = useState(true);
   const [privacyDialogVisible, setPrivacyDialogVisible] = useState(false);
   const [isFocus, setIsFocus] = useState(true);
+  const splashStarted = useRef(false);
 
   const [showSplashImage, setShowSplashImage] = useState(false);
   const [splashId, setSplashId] = useState(-1);
@@ -187,12 +188,20 @@ export default function SplashScreen() {
     navigateToTarget();
   }, [navigateToTarget, splashId, splashTarget]);
 
-  // 检查登录状态，如果账户存在则会检查和服务器的连接状态
+  // 开屏页只检查本地登录状态
   const checkLoginStatus = useCallback(async () => {
     console.log('checkLoginStatus');
-    if (!(await isAccountExist())) {
+    if (splashStarted.current) return;
+    splashStarted.current = true;
+    const hasAccount = await isAccountExist();
+    if (!hasAccount) {
       // 未登录，跳转登录页
-      redirect('/(guest)/academic-login');
+      redirect('/(guest)/sso-login');
+      return;
+    }
+    if (LocalUser.needsGraduateLogin) {
+      await LocalUser.expireSession();
+      redirect({ pathname: '/(guest)/sso-login', params: { graduate: 'true' } });
       return;
     }
     // 到这里我们视为至少登录过 1 次，但可能是非活跃状态，即 cookie 可能不可用

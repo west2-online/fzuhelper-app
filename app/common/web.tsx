@@ -30,7 +30,6 @@ import {
   JWCH_COOKIES_DOMAIN,
   SSO_LOGIN_COOKIE_DOMAIN,
   SSO_LOGIN_COOKIE_KEY,
-  SSO_LOGIN_USER_KEY,
   YJSY_COOKIES_DOMAIN,
 } from '@/lib/constants';
 import SSOLogin from '@/lib/sso-login';
@@ -203,11 +202,11 @@ export default function Web() {
       } else if (SSOCookie) {
         // 存在ssocookie但cookie无效,需要自动重登
         const ssoLogin = new SSOLogin();
-        const userData = await AsyncStorage.getItem(SSO_LOGIN_USER_KEY);
-        if (!userData) {
+        const userData = await LocalUser.getSavedSSOUser();
+        if (!userData || userData.account !== LocalUser.getUser().userid) {
           return { needsSSOLogin: true, sourceUrl: nextSourceUrl };
         }
-        const { account, password } = JSON.parse(userData);
+        const { account, password } = userData;
         const cookieLogin = await ssoLogin.login(account, password).catch(error => {
           console.error('SSO登录获取cookie失败:', error);
           return null;

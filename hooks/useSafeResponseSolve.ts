@@ -1,6 +1,6 @@
 import { RejectEnum } from '@/api/enum';
 import { useRedirectWithoutHistory } from '@/hooks/useRedirectWithoutHistory';
-import { logoutUser } from '@/lib/user';
+import { LocalUser, logoutUser, USER_TYPE_POSTGRADUATE } from '@/lib/user';
 import { type RejectError } from '@/types/reject-error';
 import { useCallback } from 'react';
 import { Alert } from 'react-native';
@@ -37,7 +37,7 @@ export const useSafeResponseSolve = () => {
                 text: '确认',
                 onPress: async () => {
                   await logoutUser();
-                  redirect('/(guest)/academic-login');
+                  redirect('/(guest)/sso-login');
                 },
               },
             ],
@@ -47,16 +47,17 @@ export const useSafeResponseSolve = () => {
 
         case RejectEnum.ReLoginFailed:
           console.error('重新登录时遇到问题');
-          if (error.data === '用户名或密码错误') {
+          if (/用户名或密码错误|检查账号密码|统一身份认证.*登录|统一身份认证短信验证/.test(error.data)) {
             Alert.alert(
               '自动登录失败',
-              '用户名或密码错误，请检查后重新登录',
+              error.data,
               [
                 {
                   text: '确认',
                   onPress: async () => {
-                    await logoutUser();
-                    redirect('/(guest)/academic-login');
+                    const graduate = LocalUser.getUser().type === USER_TYPE_POSTGRADUATE;
+                    await LocalUser.expireSession();
+                    redirect({ pathname: '/(guest)/sso-login', params: { graduate: String(graduate) } });
                   },
                 },
               ],
