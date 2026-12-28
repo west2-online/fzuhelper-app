@@ -2,7 +2,7 @@ import dayjs from 'dayjs';
 import { Tabs as ExpoTabs, useFocusEffect, usePathname } from 'expo-router';
 import QRCodeGenerator from 'qrcode-generator';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Platform, Pressable, useWindowDimensions, View } from 'react-native';
+import { Platform, Pressable, useWindowDimensions, View } from 'react-native';
 import { ScrollView } from 'react-native-gesture-handler';
 import { SvgXml } from 'react-native-svg';
 
@@ -17,7 +17,6 @@ import { Text } from '@/components/ui/text';
 
 import { useRedirectWithoutHistory } from '@/hooks/useRedirectWithoutHistory';
 import { DATETIME_SECOND_FORMAT } from '@/lib/constants';
-import { SSOlogoutAndCleanData as SSOLogout } from '@/lib/sso';
 import { LocalUser } from '@/lib/user';
 import { pushToWebViewNormal } from '@/lib/webview';
 import YKTLogin from '@/lib/ykt-login';
@@ -107,14 +106,6 @@ export default function YiMaTongPage() {
   const libraryCodeWidth = Math.min(qrWidth + 32, windowWidth - 56);
   const redirect = useRedirectWithoutHistory();
 
-  const SSOlogoutAndCleanData = useCallback(async () => {
-    await SSOLogout();
-    setSynjonesAuth(null);
-    setName(null);
-    setPayCode(null);
-    setLibCodeContent(undefined);
-  }, []);
-
   const loadPayCode = useCallback(async (currentSynjonesAuth: string) => {
     try {
       setPayCode(await yktLoginRef.current!.getPayCode(currentSynjonesAuth));
@@ -201,24 +192,6 @@ export default function YiMaTongPage() {
     }, [refresh, synjonesAuth]),
   );
 
-  const logout = useCallback(() => {
-    Alert.alert(
-      '确认退出',
-      '您确定要退出统一身份认证系统吗？（仅一码通、学习中心等部分功能受影响）',
-      [
-        {
-          text: '取消',
-          style: 'cancel',
-        },
-        {
-          text: '确定',
-          onPress: SSOlogoutAndCleanData,
-        },
-      ],
-      { cancelable: false },
-    );
-  }, [SSOlogoutAndCleanData]);
-
   // iOS 16、17标题文字顶部被裁切问题
   const titleClassname = useMemo(() => {
     return Platform.OS === 'ios' ? 'pt-1' : '';
@@ -281,10 +254,7 @@ export default function YiMaTongPage() {
                         </View>
                       </TabsContent>
 
-                      <View className="flex-row gap-4">
-                        <Button onPress={logout} className="width-full flex-5" variant="outline">
-                          <Text>退出</Text>
-                        </Button>
+                      <View className="flex-row">
                         <Button
                           onPress={() => refresh(synjonesAuth)}
                           className="width-full flex-1"
