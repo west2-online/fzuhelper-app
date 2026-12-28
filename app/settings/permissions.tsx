@@ -10,7 +10,6 @@ import {
   checkNotifications,
   openSettings,
   request,
-  requestMultiple,
   requestNotifications,
 } from 'react-native-permissions';
 
@@ -26,13 +25,10 @@ import { toast } from 'sonner-native';
 
 const HARMONY_PERMISSIONS = {
   CAMERA: 'ohos.permission.CAMERA' as Permission,
-  READ_CALENDAR: 'ohos.permission.READ_CALENDAR' as Permission,
-  WRITE_CALENDAR: 'ohos.permission.WRITE_CALENDAR' as Permission,
 };
 
 export default function AcademicPage() {
   const [isAllowNotification, setAllowNotification] = useState(false); // 通知权限
-  const [isAllowCalendar, setAllowCalendar] = useState(false); // 日历权限
   const [isAllowCamera, setAllowCamera] = useState(false); // 相机权限
   const [isAllowLocation, setAllowLocation] = useState(false); // 定位权限
   const [notificationSettings, setNotificationSettings] = useState<NotificationSettings>(); // 目前允许的通知内容
@@ -53,26 +49,12 @@ export default function AcademicPage() {
   const checkPermission = useCallback(async () => {
     if (Platform.OS === 'android') {
       setAllowNotification(ExpoUmengModule.hasPermission()); // 通知权限
-      checkMultiple([
-        PERMISSIONS.ANDROID.READ_CALENDAR,
-        PERMISSIONS.ANDROID.WRITE_CALENDAR,
-        PERMISSIONS.ANDROID.CAMERA,
-        PERMISSIONS.ANDROID.ACCESS_FINE_LOCATION,
-      ]).then(statues => {
-        setAllowCalendar(
-          statues[PERMISSIONS.ANDROID.READ_CALENDAR] === RESULTS.GRANTED &&
-            statues[PERMISSIONS.ANDROID.WRITE_CALENDAR] === RESULTS.GRANTED,
-        ); // 日历权限
+      checkMultiple([PERMISSIONS.ANDROID.CAMERA, PERMISSIONS.ANDROID.ACCESS_FINE_LOCATION]).then(statues => {
         setAllowCamera(statues[PERMISSIONS.ANDROID.CAMERA] === RESULTS.GRANTED); // 相机权限
         setAllowLocation(statues[PERMISSIONS.ANDROID.ACCESS_FINE_LOCATION] === RESULTS.GRANTED); // 定位权限
       });
     } else if (Platform.OS === 'ios') {
-      await checkMultiple([
-        PERMISSIONS.IOS.CALENDARS,
-        PERMISSIONS.IOS.CAMERA,
-        PERMISSIONS.IOS.LOCATION_WHEN_IN_USE,
-      ]).then(statues => {
-        setAllowCalendar(statues[PERMISSIONS.IOS.CALENDARS] === RESULTS.GRANTED); // 日历权限
+      await checkMultiple([PERMISSIONS.IOS.CAMERA, PERMISSIONS.IOS.LOCATION_WHEN_IN_USE]).then(statues => {
         setAllowCamera(statues[PERMISSIONS.IOS.CAMERA] === RESULTS.GRANTED); // 相机权限
         setAllowLocation(statues[PERMISSIONS.IOS.LOCATION_WHEN_IN_USE] === RESULTS.GRANTED); // 定位权限
       });
@@ -83,15 +65,7 @@ export default function AcademicPage() {
       });
     } else if ((Platform.OS as string) === 'harmony') {
       setAllowNotification(ExpoUmengModule.hasPermission());
-      const statuses = await checkMultiple([
-        HARMONY_PERMISSIONS.READ_CALENDAR,
-        HARMONY_PERMISSIONS.WRITE_CALENDAR,
-        HARMONY_PERMISSIONS.CAMERA,
-      ]);
-      setAllowCalendar(
-        statuses[HARMONY_PERMISSIONS.READ_CALENDAR] === RESULTS.GRANTED &&
-          statuses[HARMONY_PERMISSIONS.WRITE_CALENDAR] === RESULTS.GRANTED,
-      );
+      const statuses = await checkMultiple([HARMONY_PERMISSIONS.CAMERA]);
       setAllowCamera(statuses[HARMONY_PERMISSIONS.CAMERA] === RESULTS.GRANTED);
       setAllowLocation(await hasLocationPermission());
     }
@@ -211,23 +185,6 @@ export default function AcademicPage() {
     [],
   );
 
-  const handleCalendarPermission = () => {
-    if ((Platform.OS as string) === 'harmony') {
-      if (isAllowCalendar) {
-        openApplicationSettings();
-        return;
-      }
-      requestMultiple([HARMONY_PERMISSIONS.READ_CALENDAR, HARMONY_PERMISSIONS.WRITE_CALENDAR]).then(statuses => {
-        setAllowCalendar(
-          statuses[HARMONY_PERMISSIONS.READ_CALENDAR] === RESULTS.GRANTED &&
-            statuses[HARMONY_PERMISSIONS.WRITE_CALENDAR] === RESULTS.GRANTED,
-        );
-      });
-      return;
-    }
-    handleStandardPermission(PERMISSIONS.IOS.CALENDARS, '日历', isAllowCalendar, setAllowCalendar);
-  };
-
   const handleCameraPermission = () => {
     handleStandardPermission(
       (Platform.OS as string) === 'harmony' ? HARMONY_PERMISSIONS.CAMERA : PERMISSIONS.IOS.CAMERA,
@@ -271,13 +228,6 @@ export default function AcademicPage() {
               onPress={handleNotificationPermission}
               description="用于推送成绩更新、教务处通知等内容"
               rightText={isAllowNotification ? '已开启' : '未开启'}
-            />
-
-            <LabelEntry
-              leftText="日历权限"
-              onPress={handleCalendarPermission}
-              description="用于导出课表、考场安排等内容到日历"
-              rightText={isAllowCalendar ? '已开启' : '未开启'}
             />
 
             <LabelEntry
