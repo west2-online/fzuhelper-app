@@ -44,8 +44,6 @@ const config: ExpoConfigWithHarmony = {
       // 出口合规设置，详见：https://developer.apple.com/documentation/Security/complying-with-encryption-export-regulations
       ITSAppUsesNonExemptEncryption: false,
       ITSEncryptionExportComplianceCode: '',
-      NSCalendarsFullAccessUsageDescription: '我们需要申请日历权限以导出课表、考场安排等内容到日历',
-      NSCalendarsUsageDescription: '我们需要申请日历权限以导出课表、考场安排等内容到日历',
       NSCameraUsageDescription: '我们需要申请相机权限以提供拍照上传头像、学习中心扫码签到等功能',
       NSPhotoLibraryUsageDescription: '我们需要申请相册权限以提供上传头像等功能',
       // 下面这两个定位权限申请缺一不可
@@ -84,8 +82,6 @@ const config: ExpoConfigWithHarmony = {
     permissions: [
       'android.permission.REQUEST_INSTALL_PACKAGES',
       'android.permission.CAMERA',
-      'android.permission.READ_CALENDAR',
-      'android.permission.WRITE_CALENDAR',
       'android.permission.ACCESS_COARSE_LOCATION',
       'android.permission.ACCESS_FINE_LOCATION',
     ],
@@ -143,22 +139,6 @@ const config: ExpoConfigWithHarmony = {
           when: 'inuse',
         },
       },
-      {
-        name: 'ohos.permission.READ_CALENDAR',
-        reason: '用于将课表和考场安排导出到系统日历',
-        usedScene: {
-          abilities: ['EntryAbility'],
-          when: 'inuse',
-        },
-      },
-      {
-        name: 'ohos.permission.WRITE_CALENDAR',
-        reason: '用于将课表和考场安排导出到系统日历',
-        usedScene: {
-          abilities: ['EntryAbility'],
-          when: 'inuse',
-        },
-      },
     ],
     ...(process.env.EXPO_HARMONY_SIGNING_CONFIG_FILE
       ? { signingConfigFile: process.env.EXPO_HARMONY_SIGNING_CONFIG_FILE }
@@ -169,7 +149,7 @@ const config: ExpoConfigWithHarmony = {
     [
       'react-native-permissions',
       {
-        iosPermissions: ['Camera', 'Calendars', 'Notifications', 'LocationWhenInUse', 'AppTrackingTransparency'],
+        iosPermissions: ['Camera', 'Notifications', 'LocationWhenInUse', 'AppTrackingTransparency'],
       },
     ],
     // 放在 expo-build-properties 之前，确保 withDangerousMod 在 PCH 生成 CMakeLists.txt 之后执行并追加 security 目标
