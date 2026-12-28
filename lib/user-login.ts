@@ -1,8 +1,14 @@
 import { RejectEnum } from '@/api/enum';
-import { ACCESS_TOKEN_KEY } from '@/lib/constants';
+import {
+  ACCESS_TOKEN_KEY,
+  JWCH_COOKIES_DOMAIN,
+  SSO_LOGIN_COOKIE_DOMAIN,
+  SSO_LOGIN_URL,
+  YJSY_COOKIES_DOMAIN,
+} from '@/lib/constants';
 import { get, post } from '@/modules/native-request';
 import { type RejectError } from '@/types/reject-error';
-import { base64, md5 } from '@/utils/crypto';
+import { md5 } from '@/utils/crypto';
 import { Buffer } from '@craftzdog/react-native-buffer';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import axios from 'axios';
@@ -21,53 +27,77 @@ const JWCH_URLS = {
   LOGIN_CHECK_XS: 'https://jwcjwxt2.fzu.edu.cn:81/loginchk_xs.aspx',
 } as const;
 
-const YJSY_URLS = {
-  LOGIN: 'https://yjsglxt.fzu.edu.cn/login.aspx',
-} as const;
-
 const DEFAULT_HEADERS_UNDERGRADUATE: Record<string, string> = {
   REFERER: 'https://jwch.fzu.edu.cn',
   ORIGIN: 'https://jwch.fzu.edu.cn',
   'X-Requested-With': 'XMLHttpRequest',
 };
 
-const DEFAULT_HEADERS_GRADUATE: Record<string, string> = {
-  REFERER: 'https://yjsy.fzu.edu.cn',
-  ORIGIN: 'https://yjsy.fzu.edu.cn',
-  HOST: 'yjsglxt.fzu.edu.cn',
-  'Content-Type': 'application/x-www-form-urlencoded',
-  'Upgrade-Insecure-Requests': '1',
-};
-
 // (本科生教务系统) 自动验证码识别服务地址
 const URL_AUTO_VALIDATE = 'https://fzuhelper.west2.online/api/v1/user/validate-code';
-// (研究生教务系统) 自动填充 ID 前缀，因为用不到，服务端默认 5 个前导 0，避免问题直接设置为 10个 0
-const GRADUATE_ID_PREFIX = '00000';
+
+const GRADUATE_SERVICE = YJSY_COOKIES_DOMAIN + '/cas/rjlogin.aspx';
+const UNDERGRADUATE_SERVICE = 'https://jwcjwxt2.fzu.edu.cn:83/';
+const JWCH_ORIGIN = 'https://jwcjwxt2.fzu.edu.cn';
+const JWCH_ORIGINS = new Set([
+  JWCH_ORIGIN,
+  JWCH_ORIGIN + ':82',
+  new URL(UNDERGRADUATE_SERVICE).origin,
+  JWCH_COOKIES_DOMAIN,
+]);
+
+// native-request 会合并多个 Set-Cookie。只有后接键值对的逗号才是分隔符。
+function updateCookies(jar: Map<string, string>, raw: string = '') {
+  for (const entry of raw.split(/,\s*(?=[^\s;,=]+=)/)) {
+    const pair = entry.split(';', 1)[0];
+    const index = pair.indexOf('=');
+    if (index < 1) continue;
+    const name = pair.slice(0, index).trim();
+    const value = pair.slice(index + 1);
+    if (!value || /;\s*max-age=0(?:;|$)/i.test(entry)) jar.delete(name);
+    else jar.set(name, value);
+  }
+}
+
+function cookieHeader(jar: Map<string, string>) {
+  return Array.from(jar, ([name, value]) => `${name}=${value}`).join('; ');
+}
+
+// CAS 的 service 是教务系统接收 ticket 的地址，统一认证 Cookie 仅发往认证域名。
+async function getTicketUrl(service: string, ssoCookie: string) {
+  const cookies = new Map<string, string>();
+  updateCookies(cookies, ssoCookie);
+  let url = new URL(SSO_LOGIN_URL + '?service=' + encodeURIComponent(service));
+  for (let i = 0; i < 5; i++) {
+    const { headers } = await get(url.href, { Cookie: cookieHeader(cookies) });
+    updateCookies(cookies, headers['Set-Cookie'] ?? headers['set-cookie']);
+    const location = headers.Location ?? headers.location;
+    if (!location) break;
+    url = new URL(location, url.href);
+    if (url.origin === SSO_LOGIN_COOKIE_DOMAIN) continue;
+    if (url.origin + url.pathname === service && url.searchParams.get('ticket')) return url;
+    break;
+  }
+  return rejectWith({
+    type: RejectEnum.NativeLoginFailed,
+    data: '统一身份认证未返回有效的教务登录票据',
+  });
+}
 
 // 这个 UserLogin 同时支持本科生和研究生的登录逻辑。其中本科生登录逻辑较为复杂，研究生的比较简单
 class UserLogin {
-  #cookies: Record<string, string> = {};
+  #cookies = new Map<string, string>();
 
-  #setCookies(_newCookies: string) {
-    const newCookies: Record<string, string> = Object.fromEntries(
-      _newCookies
-        .split(',')
-        .map(cookie => cookie.trim())
-        .map(cookie => cookie.split(';')[0].split('=')),
-    );
-
-    // 后面的 newCookies 会覆盖前面的 this.#cookies
-    this.#cookies = { ...this.#cookies, ...newCookies };
+  #setCookies(raw: string) {
+    updateCookies(this.#cookies, raw);
   }
 
   #getCookies() {
-    return Object.entries(this.#cookies)
-      .map(([key, value]) => `${key}=${value}`)
-      .join('; ');
+    return cookieHeader(this.#cookies);
   }
 
   clearCookies() {
-    this.#cookies = {};
+    this.#cookies.clear();
   }
 
   #responseToString(response: Uint8Array) {
@@ -87,9 +117,7 @@ class UserLogin {
   async #get(url: string, headers: Record<string, string>) {
     const { data, headers: resHeaders } = await get(url, headers);
 
-    if (resHeaders['Set-Cookie']) {
-      this.#setCookies(resHeaders['Set-Cookie']);
-    }
+    this.#setCookies(resHeaders['Set-Cookie'] ?? resHeaders['set-cookie']);
 
     return data;
   }
@@ -97,9 +125,7 @@ class UserLogin {
   async #post(url: string, headers: Record<string, string>, formData: Record<string, string>) {
     const { data, headers: resHeaders } = await post(url, headers, formData);
 
-    if (resHeaders['Set-Cookie']) {
-      this.#setCookies(resHeaders['Set-Cookie']);
-    }
+    this.#setCookies(resHeaders['Set-Cookie'] ?? resHeaders['set-cookie']);
 
     return { data: data, headers: resHeaders };
   }
@@ -160,9 +186,7 @@ class UserLogin {
       ...DEFAULT_HEADERS_UNDERGRADUATE,
       // Cookie: this.#getCookies(),
     };
-    const formData = { token };
-
-    const { data: _data } = await this.#post(JWCH_URLS.SSO_LOGIN, headers, formData);
+    const { data: _data } = await this.#post(JWCH_URLS.SSO_LOGIN, headers, { token });
     const data = JSON.parse(this.#responseToString(_data));
 
     // {"code":200,"info":"登录成功","data":{}}
@@ -178,15 +202,18 @@ class UserLogin {
 
   // (本科生教务系统) 完成登录
   async #finishLogin(id: string, num: string) {
+    // 下面这里理论上有个 ssologin=cas 的参数，但是不传也没事，这里和官方流程有差异，以后下掉传统登录方法以后要改对 —— baoshuo, 20261228
     const reqUrl = `${JWCH_URLS.LOGIN_CHECK_XS}?id=${id}&num=${num}&ssourl=https://jwcjwxt2.fzu.edu.cn&hosturl=https://jwcjwxt2.fzu.edu.cn:81&ssologin=`;
     const headers = {
-      ...DEFAULT_HEADERS_UNDERGRADUATE,
+      REFERER: 'https://jwcjwxt2.fzu.edu.cn/',
       Cookie: this.#getCookies(),
     };
 
     const _data = await this.#get(reqUrl, headers);
     const data = this.#responseToString(_data);
-    const resId = /id=(.*?)&/.exec(data)?.[1];
+    const resId = /index\?id=(.*?)&/.exec(data)?.[1];
+
+    console.log('Finish login response data:', data, resId);
 
     if (!resId) {
       return rejectWith({
@@ -224,67 +251,76 @@ class UserLogin {
     return response.data.data;
   }
 
-  // (研究生教务系统) 登录
-  async #graduateLogin(username: string, password: string) {
-    const headers = {
-      ...DEFAULT_HEADERS_GRADUATE,
-      Cookie: this.#getCookies(),
-    };
-    const formData = {
-      muser: username,
-      passwd: base64(password),
-      'imageField2.x': '35', // 非必需，但官网请求是携带的
-      'imageField2.y': '19', // 非必需，但官网请求是携带的
-    };
-
-    const { data: _data, headers: resHeaders } = await this.#post(YJSY_URLS.LOGIN, headers, formData);
-    // 需要判断_data是否为 null
-    if (!_data) {
-      return rejectWith({
-        type: RejectEnum.NativeLoginFailed,
-        data: '接收到数据为空',
-      });
+  async loginAcademic(ssoCookie: string, graduate: boolean) {
+    console.log('Starting academic login, graduate:', graduate);
+    const service = graduate ? GRADUATE_SERVICE : UNDERGRADUATE_SERVICE;
+    let url = await getTicketUrl(service, ssoCookie);
+    console.log('Initial ticket URL:', url.href);
+    this.clearCookies();
+    let identifier = '';
+    let prevOrigin = '';
+    for (let i = 0; i < 8; i++) {
+      if (graduate ? url.origin !== YJSY_COOKIES_DOMAIN : !JWCH_ORIGINS.has(url.origin)) {
+        return rejectWith({
+          type: RejectEnum.NativeLoginFailed,
+          data: '教务系统登录跳转地址异常',
+        });
+      }
+      const reqHeaders: Record<string, string> = { Cookie: this.#getCookies() };
+      if (!graduate && prevOrigin) reqHeaders.Referer = prevOrigin + '/';
+      const response = await get(url.href, reqHeaders);
+      prevOrigin = url.origin;
+      const { headers } = response;
+      this.#setCookies(headers['Set-Cookie'] ?? headers['set-cookie']);
+      const location = headers.Location ?? headers.location;
+      if (!location) {
+        if (response.status === 200 && (graduate || identifier) && this.#cookies.size) {
+          return { identifier, cookies: this.#getCookies() };
+        }
+        break;
+      }
+      url = new URL(location, url.href);
+      if (!graduate) {
+        const token = url.searchParams.get('token');
+        const id = url.searchParams.get('id');
+        const num = url.searchParams.get('num');
+        console.log('Target URL:', url.href, '\n  Token:', token, 'ID:', id, 'Num:', num);
+        if (token && id && num) {
+          await this.#ssoLogin(token);
+          const result = await this.#finishLogin(id, num);
+          console.log('Finished login result:', result);
+          return { identifier: result.id, cookies: this.#getCookies() };
+        } else if (id && !num && !identifier) {
+          identifier = id;
+        }
+      }
+      // 研究生首页会清除认证 Cookie，回调跳转到首页时教务会话已建立。
+      if (graduate && url.origin === YJSY_COOKIES_DOMAIN && url.pathname.toLowerCase() === '/index.aspx') {
+        return { identifier, cookies: this.#getCookies() };
+      }
     }
-
-    // 下面是判断登录成功的确认，登录成功时会是一个 302，所以直接判断是否有 Location 头即可
-    if (!resHeaders.Location) {
-      const data = this.#responseToString(_data);
-      const result = this.#parseErrors(data);
-      this.clearCookies(); // 清空 cookie
-      return rejectWith({
-        type: RejectEnum.NativeLoginFailed,
-        data: result ?? '研究生教务系统登录失败',
-      });
-    }
-
-    return;
+    return rejectWith({
+      type: RejectEnum.NativeLoginFailed,
+      data: '教务系统登录失败，请检查学生身份是否正确',
+    });
   }
 
-  async login(username: string, password: string, _captcha?: string, isPostGraduate = false) {
-    let identifier: string;
-
-    if (!isPostGraduate) {
-      // 本科生
-      let captcha: string;
-      if (!_captcha) {
-        const captchaImage = await this.getCaptcha();
-        captcha = await this.autoVerifyCaptcha(captchaImage);
-        console.log('auto verify captcha result:', captcha);
-      } else {
-        captcha = _captcha;
-      }
-      const { token, id: id0, num } = await this.#loginCheck(username, password, captcha);
-      await this.#ssoLogin(token);
-      const { id } = await this.#finishLogin(id0, num);
-      identifier = id;
+  async login(username: string, password: string, _captcha?: string) {
+    // 本科生
+    let captcha: string;
+    if (!_captcha) {
+      const captchaImage = await this.getCaptcha();
+      captcha = await this.autoVerifyCaptcha(captchaImage);
+      console.log('auto verify captcha result:', captcha);
     } else {
-      // 研究生
-      await this.#graduateLogin(username, password);
-      identifier = GRADUATE_ID_PREFIX + username; // 采用前导 0 拼接
+      captcha = _captcha;
     }
+    const { token, id: id0, num } = await this.#loginCheck(username, password, captcha);
+    await this.#ssoLogin(token);
+    const { id } = await this.#finishLogin(id0, num);
 
     return {
-      id: identifier,
+      id,
       cookies: this.#getCookies(),
     };
   }

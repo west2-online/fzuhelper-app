@@ -224,7 +224,7 @@ export default function HomePage() {
 
             {/* 页面跳转 */}
             <Text className="m-3 my-4 text-lg font-bold">Quick Links</Text>
-            <Link href="/(guest)/academic-login" asChild>
+            <Link href="/(guest)/sso-login" asChild>
               <Button>
                 <Text>Login Page (No way back)</Text>
               </Button>

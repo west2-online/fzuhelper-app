@@ -1,7 +1,6 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Stack, router, useFocusEffect } from 'expo-router';
-import { useCallback, useRef, useState } from 'react';
-import { Alert, StyleSheet, TouchableOpacity, View } from 'react-native';
+import { type Href, Stack, router, useLocalSearchParams } from 'expo-router';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Alert, Platform, StyleSheet, TouchableOpacity, View } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { toast } from 'sonner-native';
@@ -12,51 +11,45 @@ import { Input } from '@/components/ui/input';
 import { Text } from '@/components/ui/text';
 
 import AgreementCheckbox, { AgreementCheckboxRef } from '@/components/agreement-checkbox';
+import { useRedirectWithoutHistory } from '@/hooks/useRedirectWithoutHistory';
 import { useSafeResponseSolve } from '@/hooks/useSafeResponseSolve';
-import { SSO_LOGIN_COOKIE_KEY, SSO_LOGIN_USER_KEY } from '@/lib/constants';
-import SSOLogin, { TwoFactorAuthCallback } from '@/lib/sso-login';
+import type { TwoFactorAuthCallback } from '@/lib/sso-login';
+import { LocalUser, USER_TYPE_POSTGRADUATE, USER_TYPE_UNDERGRADUATE } from '@/lib/user';
 import { pushToWebViewNormal } from '@/lib/webview';
-
-interface SSOUser {
-  account: string;
-  password: string;
-}
+import BuglyModule from '@/modules/bugly';
+import { checkAndroidUpdate, showAndroidUpdateDialog } from '@/utils/android-update';
 
 const URL_FORGET_PASSWORD = 'https://idself.fzu.edu.cn/public/client/phone/retrieve';
 
 const UnifiedLoginPage: React.FC = () => {
-  const [account, setAccount] = useState('');
+  const redirect = useRedirectWithoutHistory();
+  const { graduate, redirectPath } = useLocalSearchParams<{ graduate?: string; redirectPath?: string }>();
+  const [current] = useState(() => LocalUser.getUser());
+  const [isPostGraduate, setIsPostGraduate] = useState(
+    current.userid ? current.type === USER_TYPE_POSTGRADUATE : graduate === 'true',
+  );
+  const [account, setAccount] = useState(current.userid || '');
   const [accountPassword, setAccountPassword] = useState('');
   const [isLoggingIn, setIsLoggingIn] = useState(false);
-  const [isBackUpEnabled, setIsBackUpEnabled] = useState(false); // 是否启用备用登录方式
+  const [isBackUpEnabled, setIsBackUpEnabled] = useState(false); // 是否启用网页登录
   const [smsModalVisible, setSmsModalVisible] = useState(false);
   const [smsPhone, setSmsPhone] = useState('');
   const [smsTip, setSmsTip] = useState('');
   const [smsSendFunction, setSmsSendFunction] = useState<(() => Promise<void>) | null>(null);
   const { handleError } = useSafeResponseSolve();
-  const ssoLogin = useRef<SSOLogin | null>(null);
-  const isStoredSSOUser = useRef(false);
   const smsCodeResolve = useRef<((code: string) => void) | null>(null);
   const agreementRef = useRef<AgreementCheckboxRef>(null);
 
-  if (!ssoLogin.current) {
-    ssoLogin.current = new SSOLogin();
-  }
-
-  useFocusEffect(
-    useCallback(() => {
-      const getSSOUser = async () => {
-        const storedSSOUser = await AsyncStorage.getItem(SSO_LOGIN_USER_KEY);
-        if (storedSSOUser) {
-          const SSOUser = JSON.parse(storedSSOUser) as SSOUser;
-          setAccount(SSOUser.account);
-          // setAccountPassword(SSOUser.password);
-          isStoredSSOUser.current = true;
-        }
-      };
-      getSSOUser();
-    }, []),
-  );
+  useEffect(() => {
+    if (current.userid) return;
+    LocalUser.getSavedSSOUser().then(saved => {
+      if (saved) setAccount(value => value || saved.account);
+    });
+    // 安卓检查更新
+    if (Platform.OS === 'android') {
+      checkAndroidUpdate(handleError, { onUpdate: data => showAndroidUpdateDialog(data) });
+    }
+  }, [current.userid, handleError]);
 
   // 处理短信验证码确认
   const handleSmsConfirm = useCallback((code: string) => {
@@ -92,54 +85,71 @@ const UnifiedLoginPage: React.FC = () => {
     };
 
     try {
-      const cookies = await ssoLogin.current!.login(account, accountPassword, twoFactorCallback);
-      // 如果返回空字符串，说明用户取消了验证码输入
-      if (!cookies) {
+      const type = isPostGraduate ? USER_TYPE_POSTGRADUATE : USER_TYPE_UNDERGRADUATE;
+      const success = current.userid
+        ? await LocalUser.refreshSSO(accountPassword, twoFactorCallback)
+        : await LocalUser.loginWithSSO(type, account.trim(), accountPassword, twoFactorCallback);
+      if (!success) {
         console.log('用户取消了SSO登录');
-        return false;
+        return 'cancelled' as const;
       }
-      await AsyncStorage.setItem(SSO_LOGIN_COOKIE_KEY, cookies);
-      await AsyncStorage.setItem(SSO_LOGIN_USER_KEY, JSON.stringify({ account: account, password: accountPassword }));
-      console.log('登录SSO成功:', cookies);
-      return true;
+
+      if (Platform.OS === 'android' || (Platform.OS as string) === 'harmony') {
+        BuglyModule.setUserId(account.trim());
+      }
+      const target =
+        typeof redirectPath === 'string' && redirectPath.startsWith('/') && !redirectPath.startsWith('//')
+          ? (redirectPath as Href)
+          : null;
+      if (current.userid && target) {
+        router.replace(target);
+      } else if (current.userid && router.canGoBack()) {
+        router.back();
+      } else {
+        redirect('/(tabs)');
+      }
+      return 'success' as const;
     } catch (error: any) {
-      // 这个 code 和 msg 是 SSO 提供的,不是我们自己定义的
-      const data = handleError(error) as { code: string; msg: string };
-      if (data) {
-        Alert.alert('请求失败', data.code + ': ' + data.msg);
-      }
+      const data = handleError(error) as { code: string; message?: string; msg?: string };
+      if (data) Alert.alert('请求失败', data.code + ': ' + (data.message ?? data.msg));
+      return 'failed' as const;
+    } finally {
+      setIsLoggingIn(false);
     }
-    return false;
-  }, [account, accountPassword, handleError]);
+  }, [account, accountPassword, current.userid, handleError, isPostGraduate, redirect, redirectPath]);
 
   // 忘记密码
   const openForgetPassword = useCallback(() => {
-    pushToWebViewNormal(URL_FORGET_PASSWORD, '重置密码');
+    Alert.alert('重置密码', '您即将前往重置统一身份认证系统密码', [
+      { text: '取消', style: 'cancel' },
+      { text: '确认', onPress: () => pushToWebViewNormal(URL_FORGET_PASSWORD, '重置密码') },
+    ]);
   }, []);
 
-  // 打开备用登录方式
-  const openBackUpLogin = useCallback(() => {
+  // 打开网页登录
+  const openWebLogin = useCallback(() => {
     Alert.alert(
-      '备用登录方式',
-      '备用登录方式仅作为备用方案，请优先使用统一身份认证登录。\n\n如果您在统一身份认证登录时遇到问题，可以尝试备用登录方式。',
+      '网页登录',
+      '网页登录仅作为备用方案，请优先使用统一身份认证登录。\n\n如果您在统一身份认证登录时遇到问题，可以尝试网页登录。',
       [
-        {
-          text: '取消',
-          style: 'cancel',
-        },
+        { text: '取消', style: 'cancel' },
         {
           text: '继续',
-          onPress: () => router.push('/webview-sso-login'),
+          onPress: () =>
+            router.push({
+              pathname: '/(guest)/webview-sso-login',
+              params: { graduate: String(isPostGraduate), redirectPath },
+            }),
         },
       ],
     );
-  }, []);
+  }, [isPostGraduate, redirectPath]);
 
   // 处理登录逻辑
   const handleLogin = useCallback(async () => {
     agreementRef.current?.checkAgreement(async () => {
-      if (!account) {
-        toast.error('请输入用户名');
+      if (!account.trim()) {
+        toast.error('请输入学号');
         return;
       }
       if (!accountPassword) {
@@ -149,34 +159,29 @@ const UnifiedLoginPage: React.FC = () => {
 
       setIsLoggingIn(true); // 禁用按钮
 
-      const isSSOLoginSuccess = await handleSSOLogin();
-
-      // SSO登录失败，可能是SSO登录有问题，引导前往备用登录方式
-      if (!isSSOLoginSuccess) {
-        setIsBackUpEnabled(true); // 启用备用登录方式
-        toast.warning('统一身份认证登录失败，请尝试使用备用方式登录');
-      } else {
-        router.back();
+      const result = await handleSSOLogin();
+      if (result === 'failed') {
+        setIsBackUpEnabled(true);
+        toast.warning('统一身份认证登录失败，请尝试使用网页登录');
       }
-
-      setIsLoggingIn(false);
     });
   }, [account, accountPassword, handleSSOLogin]);
 
   return (
     <>
-      <Stack.Screen options={{ title: '统一身份认证' }} />
+      <Stack.Screen options={{ title: '登录', headerShown: !!current.userid }} />
       <PageContainer>
-        <SafeAreaView edges={['bottom', 'left', 'right']}>
+        <SafeAreaView style={styles.flex} edges={current.userid ? ['bottom', 'left', 'right'] : undefined}>
           <KeyboardAwareScrollView
             className="h-full"
             contentContainerStyle={styles.scrollViewContent}
             keyboardShouldPersistTaps="handled"
           >
-            <View className="flex-1 justify-between px-6 py-3">
+            <View className="flex-1 justify-between px-6">
               {/* 左上角标题 */}
-              <View className="ml-1 mt-14">
-                <Text className="mb-2 text-3xl font-bold">统一身份认证平台登录</Text>
+              <View className="mb-6 ml-1">
+                <Text className="mb-2 text-4xl font-bold">{isPostGraduate ? '研究生' : '本科生'}登录</Text>
+                <Text className="text-lg text-text-secondary">综合性最强的福大校内APP</Text>
               </View>
 
               {/* 页面内容 */}
@@ -184,6 +189,7 @@ const UnifiedLoginPage: React.FC = () => {
                 {/* 用户名输入框 */}
                 <Input
                   value={account}
+                  editable={!current.userid && !isLoggingIn}
                   onChangeText={setAccount}
                   placeholder="请输入学号"
                   className="w-full px-1 py-3"
@@ -193,7 +199,7 @@ const UnifiedLoginPage: React.FC = () => {
                 <Input
                   value={accountPassword}
                   onChangeText={setAccountPassword}
-                  placeholder="请输入密码"
+                  placeholder="请输入统一身份认证密码"
                   secureTextEntry
                   className="w-full px-1 py-3"
                 />
@@ -203,7 +209,7 @@ const UnifiedLoginPage: React.FC = () => {
                   onPress={isLoggingIn ? undefined : handleLogin}
                   activeOpacity={0.7}
                   disabled={isLoggingIn}
-                  className={`mb-6 mt-12 w-full items-center justify-center rounded-4xl py-3 ${
+                  className={`mb-6 mt-6 w-full items-center justify-center rounded-4xl py-3 ${
                     isLoggingIn ? 'bg-gray-400' : 'bg-primary'
                   }`}
                 >
@@ -211,30 +217,39 @@ const UnifiedLoginPage: React.FC = () => {
                 </TouchableOpacity>
 
                 <View className="w-full flex-row justify-between px-2">
-                  {/* 左侧区域 */}
-                  <View>
-                    {isBackUpEnabled && (
-                      <Text className="text-primary" onPress={openBackUpLogin}>
-                        遇到问题？备用登录方式
-                      </Text>
-                    )}
-                  </View>
+                  {isBackUpEnabled && (
+                    <Text className="text-primary" onPress={openWebLogin}>
+                      遇到问题？网页登录
+                    </Text>
+                  )}
 
-                  {/* 右侧区域 */}
+                  {!current.userid && (
+                    <Text
+                      disabled={isLoggingIn}
+                      className="text-text-secondary"
+                      onPress={() => setIsPostGraduate(!isPostGraduate)}
+                    >
+                      {isPostGraduate ? '本科生登录' : '研究生登录'}
+                    </Text>
+                  )}
+
+                  {current.userid && !isBackUpEnabled && <View />}
+
                   <Text className="items-end text-primary" onPress={openForgetPassword}>
                     重置密码
                   </Text>
                 </View>
 
                 {/* 公告栏 */}
-                <View className="mt-10 w-full px-1">
+                <View className="mt-6 w-full px-1">
                   <Text className="my-2 text-lg font-bold text-text-secondary">友情提示</Text>
                   <Text className="text-base text-text-secondary">
                     1. 统一身份认证平台为福州大学统一登录系统，可用于登录图书馆、一码通、智汇福大等平台。
                   </Text>
                   <Text className="text-base text-text-secondary">2. 新生可使用身份证号作为登录账号。</Text>
                   <Text className="text-base text-text-secondary">
-                    3. 福州大学教务处系统独立于统一身份认证平台，需使用专有密码登录。
+                    3.
+                    教务系统现已升级，请使用统一身份认证平台密码登录。如登录异常，可能是教务系统正在维护，可稍后再试或连接校园网后尝试登录。
                   </Text>
                 </View>
               </View>
@@ -260,6 +275,7 @@ const UnifiedLoginPage: React.FC = () => {
 };
 
 const styles = StyleSheet.create({
+  flex: { flex: 1 },
   scrollViewContent: {
     flexGrow: 1,
   },
