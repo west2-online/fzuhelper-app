@@ -176,9 +176,9 @@ const UnifiedLoginPage: React.FC = () => {
             contentContainerStyle={styles.scrollViewContent}
             keyboardShouldPersistTaps="handled"
           >
-            <View className="flex-1 justify-between px-6 py-3">
+            <View className="flex-1 justify-between px-6">
               {/* 左上角标题 */}
-              <View className="ml-1 mt-14">
+              <View className="mb-6 ml-1">
                 <Text className="mb-2 text-4xl font-bold">{isPostGraduate ? '研究生' : '本科生'}登录</Text>
                 <Text className="text-lg text-text-secondary">综合性最强的福大校内APP</Text>
               </View>
@@ -208,7 +208,7 @@ const UnifiedLoginPage: React.FC = () => {
                   onPress={isLoggingIn ? undefined : handleLogin}
                   activeOpacity={0.7}
                   disabled={isLoggingIn}
-                  className={`mb-6 mt-12 w-full items-center justify-center rounded-4xl py-3 ${
+                  className={`mb-6 mt-6 w-full items-center justify-center rounded-4xl py-3 ${
                     isLoggingIn ? 'bg-gray-400' : 'bg-primary'
                   }`}
                 >
@@ -240,7 +240,7 @@ const UnifiedLoginPage: React.FC = () => {
                 </View>
 
                 {/* 公告栏 */}
-                <View className="mt-10 w-full px-1">
+                <View className="mt-6 w-full px-1">
                   <Text className="my-2 text-lg font-bold text-text-secondary">友情提示</Text>
                   <Text className="text-base text-text-secondary">
                     1. 统一身份认证平台为福州大学统一登录系统，可用于登录图书馆、一码通、智汇福大等平台。

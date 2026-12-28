@@ -16,7 +16,6 @@ import LabelSwitch from '@/components/label-switch';
 import { useReleaseChannelConfig } from '@/context/app-config';
 import { useLogoutAll } from '@/hooks/useLogoutAll';
 import { useRedirectWithoutHistory } from '@/hooks/useRedirectWithoutHistory';
-import { SSOlogoutAndCleanData } from '@/lib/sso';
 import { logoutUser } from '@/lib/user';
 import { getWebViewHref } from '@/lib/webview';
 
@@ -53,7 +52,7 @@ export default function SettingPage() {
     ]);
   };
   const handleLogout = () => {
-    Alert.alert('确认退出', '确认要退出登录吗？（含教务系统、统一身份认证等全部登录内容）', [
+    Alert.alert('确认退出', '确认要退出登录吗？', [
       {
         text: '取消',
         style: 'cancel',
@@ -62,27 +61,6 @@ export default function SettingPage() {
         text: '退出',
         style: 'destructive',
         onPress: logoutAll,
-      },
-    ]);
-  };
-
-  const handleSSOLogout = () => {
-    Alert.alert('确认退出', '您确定要退出统一身份认证账户（非教务系统，该账户包含学习中心、一码通等内容）吗？', [
-      {
-        text: '取消',
-        style: 'cancel',
-      },
-      {
-        text: '确定',
-        onPress: async () => {
-          try {
-            await SSOlogoutAndCleanData();
-            toast.success('统一身份认证已退出并清除数据');
-          } catch (error) {
-            console.error('Error clearing storage:', error);
-            Alert.alert('清理用户数据失败', '无法清理用户数据');
-          }
-        },
       },
     ]);
   };
@@ -153,8 +131,7 @@ export default function SettingPage() {
               <LabelEntry leftText="课程表设置" />
             </Link>
             <LabelEntry leftText="清除数据" onPress={handleClearData} />
-            <LabelEntry leftText="退出登录（全部）" onPress={handleLogout} />
-            <LabelEntry leftText="退出登录（统一身份认证）" onPress={handleSSOLogout} />
+            <LabelEntry leftText="退出登录" onPress={handleLogout} />
             <LabelEntry leftText="重置忽略的提示" onPress={handleResetIgnoredAlerts} />
 
             <Text className="mb-2 mt-4 text-sm text-text-secondary">隐私</Text>
