@@ -186,9 +186,7 @@ class UserLogin {
       ...DEFAULT_HEADERS_UNDERGRADUATE,
       // Cookie: this.#getCookies(),
     };
-    const formData = { token };
-
-    const { data: _data } = await this.#post(JWCH_URLS.SSO_LOGIN, headers, formData);
+    const { data: _data } = await this.#post(JWCH_URLS.SSO_LOGIN, headers, { token });
     const data = JSON.parse(this.#responseToString(_data));
 
     // {"code":200,"info":"登录成功","data":{}}
@@ -204,15 +202,18 @@ class UserLogin {
 
   // (本科生教务系统) 完成登录
   async #finishLogin(id: string, num: string) {
+    // 下面这里理论上有个 ssologin=cas 的参数，但是不传也没事，这里和官方流程有差异，以后下掉传统登录方法以后要改对 —— baoshuo, 20261228
     const reqUrl = `${JWCH_URLS.LOGIN_CHECK_XS}?id=${id}&num=${num}&ssourl=https://jwcjwxt2.fzu.edu.cn&hosturl=https://jwcjwxt2.fzu.edu.cn:81&ssologin=`;
     const headers = {
-      ...DEFAULT_HEADERS_UNDERGRADUATE,
+      REFERER: 'https://jwcjwxt2.fzu.edu.cn/',
       Cookie: this.#getCookies(),
     };
 
     const _data = await this.#get(reqUrl, headers);
     const data = this.#responseToString(_data);
-    const resId = /id=(.*?)&/.exec(data)?.[1];
+    const resId = /index\?id=(.*?)&/.exec(data)?.[1];
+
+    console.log('Finish login response data:', data, resId);
 
     if (!resId) {
       return rejectWith({
@@ -251,10 +252,13 @@ class UserLogin {
   }
 
   async loginAcademic(ssoCookie: string, graduate: boolean) {
+    console.log('Starting academic login, graduate:', graduate);
     const service = graduate ? GRADUATE_SERVICE : UNDERGRADUATE_SERVICE;
     let url = await getTicketUrl(service, ssoCookie);
+    console.log('Initial ticket URL:', url.href);
     this.clearCookies();
     let identifier = '';
+    let prevOrigin = '';
     for (let i = 0; i < 8; i++) {
       if (graduate ? url.origin !== YJSY_COOKIES_DOMAIN : !JWCH_ORIGINS.has(url.origin)) {
         return rejectWith({
@@ -262,26 +266,13 @@ class UserLogin {
           data: '教务系统登录跳转地址异常',
         });
       }
-      const response = await get(url.href, { Cookie: this.#getCookies() });
+      const reqHeaders: Record<string, string> = { Cookie: this.#getCookies() };
+      if (!graduate && prevOrigin) reqHeaders.Referer = prevOrigin + '/';
+      const response = await get(url.href, reqHeaders);
+      prevOrigin = url.origin;
       const { headers } = response;
       this.#setCookies(headers['Set-Cookie'] ?? headers['set-cookie']);
-      let location = headers.Location ?? headers.location;
-      if (!graduate) {
-        const html = Buffer.from(response.data).toString('utf-8');
-        location ||= html.match(/(?:location(?:\.href)?\s*=\s*|location\.replace\(\s*)['"]([^'"]+)['"]/i)?.[1] ?? '';
-        location = location.replace(/&amp;/gi, '&');
-        const target = location || html.replace(/&amp;/gi, '&');
-        const token = target.match(/[?&]token=([^&'"<>\s]+)/i)?.[1];
-        const id = target.match(/[?&]id=([^&'"<>\s]+)/i)?.[1];
-        const num = target.match(/[?&]num=([^&'"<>\s]+)/i)?.[1];
-        if (token && id && num) {
-          await this.#ssoLogin(token);
-          const result = await this.#finishLogin(id, num);
-          return { identifier: result.id, cookies: this.#getCookies() };
-        } else if (id && !num && !identifier) {
-          identifier = id;
-        }
-      }
+      const location = headers.Location ?? headers.location;
       if (!location) {
         if (response.status === 200 && (graduate || identifier) && this.#cookies.size) {
           return { identifier, cookies: this.#getCookies() };
@@ -289,6 +280,20 @@ class UserLogin {
         break;
       }
       url = new URL(location, url.href);
+      if (!graduate) {
+        const token = url.searchParams.get('token');
+        const id = url.searchParams.get('id');
+        const num = url.searchParams.get('num');
+        console.log('Target URL:', url.href, '\n  Token:', token, 'ID:', id, 'Num:', num);
+        if (token && id && num) {
+          await this.#ssoLogin(token);
+          const result = await this.#finishLogin(id, num);
+          console.log('Finished login result:', result);
+          return { identifier: result.id, cookies: this.#getCookies() };
+        } else if (id && !num && !identifier) {
+          identifier = id;
+        }
+      }
       // 研究生首页会清除认证 Cookie，回调跳转到首页时教务会话已建立。
       if (graduate && url.origin === YJSY_COOKIES_DOMAIN && url.pathname.toLowerCase() === '/index.aspx') {
         return { identifier, cookies: this.#getCookies() };

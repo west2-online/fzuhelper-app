@@ -205,6 +205,7 @@ export class LocalUser {
 
   private static async verifyAcademicLogin(type: string, ssoCookie: string, expectedAccount?: string) {
     const graduate = type === USER_TYPE_POSTGRADUATE;
+    console.log('SSO Cookie:', ssoCookie);
     const credentials = await new UserLogin().loginAcademic(ssoCookie, graduate);
     let account: string | undefined;
     if (graduate) {
@@ -213,6 +214,7 @@ export class LocalUser {
     } else {
       account = await getUndergraduateStudentId(credentials);
     }
+    console.log('Account:', account, 'Expected:', expectedAccount);
     if (!account || (expectedAccount && account !== expectedAccount)) {
       throw { type: RejectEnum.NativeLoginFailed, data: '教务系统登录验证失败，请检查学号和学生身份' };
     }
