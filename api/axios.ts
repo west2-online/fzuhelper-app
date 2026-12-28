@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import axios, { type AxiosError, type AxiosRequestConfig, type AxiosResponse } from 'axios';
+import axios, { type AxiosError, type AxiosRequestConfig } from 'axios';
 
 import { RejectEnum, ResultEnum } from '@/api/enum';
 import { ACCESS_TOKEN_KEY, REFRESH_TOKEN_KEY } from '@/lib/constants';
@@ -23,24 +23,19 @@ const commonHeaders = {
 
 const request = axios.create({ baseURL, timeout: 5000, headers: commonHeaders });
 
-type PromiseExecutorParameters = Parameters<ConstructorParameters<typeof Promise<AxiosResponse<any, any>>>[0]>;
-// 请求队列
-interface PendingTask {
-  config: AxiosRequestConfig;
-  resolve: PromiseExecutorParameters[0];
-  reject: PromiseExecutorParameters[1];
-}
+type RetryableRequestConfig = AxiosRequestConfig & { _authRetried?: boolean };
 
-// 标记当前是否在刷新 token/cookie
-let refreshing = false;
-// 用于在刷新 token/cookie 时暂存请求，刷新完毕后重新获取
-let queue: PendingTask[] = [];
-// 白名单，防止重新获取时被拦截
-const WhiteList = [
-  '/api/v1/login/access-token',
+// 登录接口本身需要携带新教务凭据，不等待重登任务且鉴权失败直接报错
+const ACCESS_TOKEN_URL = '/api/v1/login/access-token';
+// 不等待自动刷新/重登任务的接口，防止死锁或阻塞开屏请求
+const AUTH_WAIT_SKIP_URLS = [
+  ACCESS_TOKEN_URL,
   '/api/v1/launch-screen/screen',
   '/api/v1/launch-screen/image/point-time',
 ];
+
+// 单飞的 AccessToken 刷新任务；教务重登的单飞锁由 LocalUser.login() 统一提供
+let refreshTokenTask: Promise<void> | null = null;
 
 const refreshToken = async (headers: unknown) => {
   if (!isHeaders(headers)) return;
@@ -60,18 +55,8 @@ function rejectWith(obj: RejectError) {
 // 对于失败的样例，我们会返回一个 Promise.reject，但并不会直接回到页面逻辑，会在 hooks/useSafeResponseSolve.ts 中进一步处理
 request.interceptors.response.use(
   async response => {
-    let data: unknown = response.data;
-    let config = response.config;
-
-    if (refreshing && config.url && !WhiteList.includes(config.url)) {
-      return new Promise((resolve, reject) => {
-        queue.push({
-          config,
-          resolve,
-          reject,
-        });
-      });
-    }
+    const data: unknown = response.data;
+    const config = response.config as RetryableRequestConfig;
 
     // 不要删除，便于调试使用
     // console.log('url:', config.url, 'method:', config.method, 'status:', response.status);
@@ -84,8 +69,7 @@ request.interceptors.response.use(
       }
 
       if (
-        config.url &&
-        WhiteList.includes(config.url) &&
+        config.url === ACCESS_TOKEN_URL &&
         (data.code === ResultEnum.BizJwchCookieExceptionCode || data.code === ResultEnum.AuthAccessExpiredCode)
       ) {
         return rejectWith({ type: RejectEnum.NativeLoginFailed, data: '登录验证失败' });
@@ -93,56 +77,60 @@ request.interceptors.response.use(
 
       // accessToken 过期
       if (data.code === ResultEnum.AuthAccessExpiredCode) {
+        if (config._authRetried) {
+          return rejectWith({ type: RejectEnum.AuthFailed });
+        }
         console.log('触发服务端 AccessToken 过期代码，执行自动刷新');
-        refreshing = true;
-
-        // 尝试刷新token
+        const isInitiator = !refreshTokenTask;
+        if (!refreshTokenTask) {
+          const task = (async () => {
+            const res = await axios.get('/api/v1/login/refresh-token', {
+              baseURL,
+              timeout: 5000,
+              headers: {
+                Authorization: await AsyncStorage.getItem(REFRESH_TOKEN_KEY),
+                ...commonHeaders,
+              },
+            });
+            if (res.data.code !== ResultEnum.SuccessCode) {
+              // 这里颗粒度粗一点，直接表示鉴权失败，统一返回 Login 页
+              throw new Error(JSON.stringify(res.data));
+            }
+            await refreshToken(res.headers);
+          })().finally(() => {
+            if (refreshTokenTask === task) refreshTokenTask = null;
+          });
+          refreshTokenTask = task;
+        }
         try {
-          const res = await axios.get('/api/v1/login/refresh-token', {
-            baseURL,
-            timeout: 5000,
-            headers: {
-              Authorization: await AsyncStorage.getItem(REFRESH_TOKEN_KEY),
-              ...commonHeaders,
-            },
-          });
-          if (res.data.code !== ResultEnum.SuccessCode) {
-            // 这里颗粒度粗一点，直接表示鉴权失败，统一返回 Login 页
-            throw new Error(JSON.stringify(res.data));
-          }
-          await refreshToken(res.headers);
-          queue.forEach(({ config: queuedConfig, resolve }) => {
-            resolve(request(queuedConfig));
-          });
-          refreshing = false;
-          queue = [];
+          await refreshTokenTask;
+          config._authRetried = true;
           return request(config);
         } catch (error: unknown) {
           console.log('refresh token error:', error); // 此处可以控制台打印一下问题
-          queue.forEach(({ reject }) => reject({ type: RejectEnum.AuthFailed }));
-          refreshing = false;
-          queue = [];
+          if (!isInitiator) {
+            return Promise.reject(new axios.CanceledError('刷新令牌未完成'));
+          }
           return rejectWith({ type: RejectEnum.AuthFailed });
         }
       }
       // 处理 jwch cookie异常
       if (data.code === ResultEnum.BizJwchCookieExceptionCode) {
+        if (config._authRetried) {
+          return rejectWith({ type: RejectEnum.ReLoginFailed, data: '教务凭据刷新后仍无效' });
+        }
         console.log('触发教务系统 Cookie 过期，执行自动重登');
-        // 尝试重新登录并获取cookies和id
-        refreshing = true;
+        // 复用 LocalUser.login() 的单飞锁，避免与外部重登并发冲突
+        const isInitiator = !LocalUser.pendingLogin;
         try {
           await LocalUser.login();
-          queue.forEach(({ config: queuedConfig, resolve }) => {
-            resolve(request(queuedConfig));
-          });
-          refreshing = false;
-          queue = [];
+          config._authRetried = true;
           return request(config);
         } catch (error: unknown) {
           console.log('relogin error:', error); // 此处可以控制台打印一下问题
-          queue.forEach(({ reject }) => reject());
-          refreshing = false;
-          queue = [];
+          if (!isInitiator) {
+            return Promise.reject(new axios.CanceledError('登录未完成'));
+          }
           if (isNativeLoginError(error)) {
             return rejectWith({ type: RejectEnum.ReLoginFailed, data: error.data });
           } else {
@@ -188,10 +176,13 @@ request.interceptors.response.use(
 );
 
 request.interceptors.request.use(async config => {
-  // 登录接口本身需要携带新教务凭据，不能等待自己的请求完成。
-  if (LocalUser.pendingLogin && !WhiteList.includes(config.url ?? '')) {
+  // 等待正在进行的 token 刷新或教务静默重登完成；跳过白名单接口避免死锁或阻塞开屏请求。
+  const pendingAuthTask = AUTH_WAIT_SKIP_URLS.includes(config.url ?? '')
+    ? null
+    : (refreshTokenTask ?? LocalUser.pendingLogin);
+  if (pendingAuthTask) {
     try {
-      await LocalUser.pendingLogin;
+      await pendingAuthTask;
     } catch {
       throw new axios.CanceledError('登录未完成');
     }

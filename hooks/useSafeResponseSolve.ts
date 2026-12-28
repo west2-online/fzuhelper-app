@@ -2,6 +2,7 @@ import { RejectEnum } from '@/api/enum';
 import { useRedirectWithoutHistory } from '@/hooks/useRedirectWithoutHistory';
 import { LocalUser, logoutUser, USER_TYPE_POSTGRADUATE } from '@/lib/user';
 import { type RejectError } from '@/types/reject-error';
+import axios from 'axios';
 import { useCallback } from 'react';
 import { Alert } from 'react-native';
 import { toast } from 'sonner-native';
@@ -19,6 +20,10 @@ export const useSafeResponseSolve = () => {
    */
   const handleError = useCallback(
     (error: RejectError) => {
+      // 并发等待刷新/重登失败时产生的取消错误，由主请求统一弹窗提示，此处静默忽略
+      if (axios.isCancel(error)) {
+        return;
+      }
       console.log('错误信息:', error);
       if (!error || !error.type) {
         console.error('未知错误:', error);
