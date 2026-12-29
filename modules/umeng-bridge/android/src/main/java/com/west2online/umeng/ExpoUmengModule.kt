@@ -18,17 +18,15 @@ import com.umeng.message.PushAgent
 import com.umeng.message.UmengNotificationClickHandler
 import com.umeng.message.api.UPushRegisterCallback
 import com.umeng.message.entity.UMessage
+import expo.modules.kotlin.Promise
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import expo.modules.kotlin.records.Field
 import expo.modules.kotlin.records.Record
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withContext
 import org.android.agoo.honor.HonorRegister
 import org.android.agoo.huawei.HuaWeiRegister
 import org.android.agoo.oppo.OppoRegister
@@ -180,45 +178,35 @@ class ExpoUmengModule : Module() {
                     metadata.getString("UMENG_CHANNEL")
         }
 
-        Function("getAllTags") {
-            return@Function runBlocking(Dispatchers.IO) {
+        AsyncFunction("getAllTags") { promise: Promise ->
+            PushAgent.getInstance(context).tagManager.getTags { success, tags ->
                 val response = ResponseMapper()
-                val deferred = CompletableDeferred<ResponseMapper>()
-                PushAgent.getInstance(context).tagManager.getTags { isSuccess, data ->
-                    if (isSuccess) {
-                        response.data = data
-                        // 目前每个用户tag限制在1024个
-                        // https://developer.umeng.com/docs/67966/detail/98583#h1--tag-alias-4
-                        response.remain = 1024 - data.size
-                    } else {
-                        response.error = "ExpoUmengModule: Failed to get tags"
-                    }
-                    deferred.complete(response)
+                if (success) {
+                    response.data = tags
+                    // 目前每个用户tag限制在1024个
+                    // https://developer.umeng.com/docs/67966/detail/98583#h1--tag-alias-4
+                    response.remain = 1024 - tags.size
+                } else {
+                    response.error = "ExpoUmengModule: Failed to get tags"
                 }
-                deferred.await()
+                promise.resolve(response)
             }
         }
 
-        Function("addTags") { tags: List<String> ->
-            return@Function runBlocking(Dispatchers.IO) {
-                val deferred = CompletableDeferred<Boolean>()
-                PushAgent.getInstance(context).tagManager.addTags({ isSuccess, result ->
-                    Log.d("UMLog", "addTags: $isSuccess, $result")
-                    deferred.complete(isSuccess)
-                }, *tags.toTypedArray())
-                deferred.await()
-            }
+        AsyncFunction("addTags") { tags: List<String>, promise: Promise ->
+            PushAgent.getInstance(context).tagManager.addTags({ isSuccess, result ->
+                Log.d("UMLog", "addTags: $isSuccess, $result")
+                if (isSuccess) promise.resolve()
+                else promise.reject("ERR_ADD_TAGS", "添加推送标签失败", null)
+            }, *tags.toTypedArray())
         }
 
-        Function("deleteTags") { tags: List<String> ->
-            return@Function runBlocking(Dispatchers.IO) {
-                val deferred = CompletableDeferred<Boolean>()
-                PushAgent.getInstance(context).tagManager.deleteTags({ isSuccess, result ->
-                    Log.d("UMLog", "deleteTags: $isSuccess, $result")
-                    deferred.complete(isSuccess)
-                }, *tags.toTypedArray())
-                deferred.await()
-            }
+        AsyncFunction("deleteTags") { tags: List<String>, promise: Promise ->
+            PushAgent.getInstance(context).tagManager.deleteTags({ isSuccess, result ->
+                Log.d("UMLog", "deleteTags: $isSuccess, $result")
+                if (isSuccess) promise.resolve()
+                else promise.reject("ERR_DELETE_TAGS", "删除推送标签失败", null)
+            }, *tags.toTypedArray())
         }
     }
 
