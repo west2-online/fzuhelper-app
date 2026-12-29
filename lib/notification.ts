@@ -15,6 +15,7 @@ export class NotificationManager {
   private static allowGradeUpdateNotice = false; // 是否允许成绩更新通知
   private static allowExamNotice = false; // 是否允许考试通知
   private static hasInit = false; // 是否已经初始化
+  private static pendingSync = Promise.resolve();
 
   /**
    * @description 初始化通知推送，在程序入口处调用
@@ -44,7 +45,14 @@ export class NotificationManager {
    * @description 注册通知推送，该函数应该在 CourseCache 加载后调用
    * 目前是在首页（即课表），在 cache 加载后调用。即使没有一个开关被打开也可以调用
    */
-  public static async register() {
+  public static register() {
+    // 启动和设置页可能同时触发同步，排队后再读取最新设置。
+    const sync = this.pendingSync.then(() => this.syncTags());
+    this.pendingSync = sync.catch(() => undefined);
+    return sync;
+  }
+
+  private static async syncTags() {
     await this.loadSettings(); // 不论首次还是非首次启动，都重新拉一次设置
 
     let tags: string[] = []; // 需要上报的 tag，默认为空
@@ -53,6 +61,11 @@ export class NotificationManager {
     if (this.allowJWCHTeachingNotice) {
       tags.push(UMENG_JWCH_PUSH_TAG);
       console.log('注册教务处通知推送');
+    }
+
+    // 即使全部关闭也要清理旧订阅。
+    if (!this.allowGradeUpdateNotice && !this.allowExamNotice) {
+      return this.refreshTag(tags);
     }
 
     // 从 AsyncStorage 中获取当前学期信息
@@ -85,14 +98,33 @@ export class NotificationManager {
   }
 
   private static async refreshTag(newTags: string[]): Promise<void> {
-    const oldTags = (await ExpoUmengModule.getAllTags()).data;
-    if (oldTags.length > 0) {
-      console.log('删除旧 tags: ', oldTags);
-      await ExpoUmengModule.deleteTags(oldTags);
+    const { data, error } = await this.waitForPush(ExpoUmengModule.getAllTags());
+    if (error) throw new Error(error);
+
+    const current = new Set(data);
+    const desired = new Set(newTags);
+    const removed = [...current].filter(tag => !desired.has(tag));
+    const added = [...desired].filter(tag => !current.has(tag));
+    if (removed.length > 0) {
+      console.log('删除旧 tags: ', removed);
+      await this.waitForPush(ExpoUmengModule.deleteTags(removed));
     }
-    if (newTags.length > 0) {
-      console.log('注册新 tags: ', newTags);
-      await ExpoUmengModule.addTags(newTags);
+    if (added.length > 0) {
+      console.log('注册新 tags: ', added);
+      await this.waitForPush(ExpoUmengModule.addTags(added));
+    }
+  }
+
+  // SDK 未回调时释放同步队列，让下次注册可以重新查询实际订阅。
+  private static async waitForPush<T>(operation: Promise<T>): Promise<T> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error('推送标签同步超时')), 15000);
+    });
+    try {
+      return await Promise.race([operation, timeout]);
+    } finally {
+      clearTimeout(timer);
     }
   }
 

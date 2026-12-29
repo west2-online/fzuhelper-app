@@ -70,65 +70,39 @@ public class ExpoUmengModule: Module {
         }
 
         // 获取所有 tag
-        Function("getAllTags") { () -> ResponseMapper in
-            var resp = ResponseMapper(data: [], remain: 0, error: "")
-            let semaphore = DispatchSemaphore(value: 0) // 使用 DispatchSemaphore 来同步等待异步操作完成
+        // 在友盟回调中完成 Promise，避免使用 DispatchSemaphore 同步等待而阻塞 JS 线程。
+        AsyncFunction("getAllTags") { (promise: Promise) in
             UMPushSwift.getTags { tags, remain, error in
-                // 将 tags 转换为 Swift 的 Set<String>，然后再转换为 [String]
-                if let tags = tags as? Set<String> {
-                    resp.data = Array(tags)
-                } else if let tags = tags as? NSSet {
-                    resp.data = tags.allObjects as? [String] ?? []
-                } else {
-                    resp.data = []
-                }
-                resp.remain = remain
-                resp.error = error?.localizedDescription ?? ""
-
-                semaphore.signal()
+                // UMPushSwift 已将 tags 转换为 Swift 的 Set<String>，这里再转换为 [String]
+                let response = ResponseMapper(
+                    data: Array(tags ?? []),
+                    remain: remain,
+                    error: error?.localizedDescription ?? ""
+                )
+                promise.resolve(response)
             }
-            semaphore.wait() // 等待异步操作完成
-            return resp
         }
 
         // 添加 tag
-        Function("addTags") { (tag: [String]) in
-            var resp = ResponseMapper(data: [], remain: 0, error: "")
-            let semaphore = DispatchSemaphore(value: 0) // 使用 DispatchSemaphore 来同步等待异步操作完成
-            UMPushSwift.addTags(tag) { tags, remain, error in
-                // 将 tags 转换为 Swift 的 Set<String>，然后再转换为 [String]
-                if let tags = tags as? Set<String> {
-                    resp.data = Array(tags)
-                } else if let tags = tags as? NSSet {
-                    resp.data = tags.allObjects as? [String] ?? []
+        AsyncFunction("addTags") { (tags: [String], promise: Promise) in
+            UMPushSwift.addTags(tags) { _, _, error in
+                if let error = error {
+                    promise.reject(error)
                 } else {
-                    resp.data = []
+                    promise.resolve()
                 }
-                resp.remain = remain
-                resp.error = error?.localizedDescription ?? ""
-                semaphore.signal()
             }
-            semaphore.wait() // 等待异步操作完成
         }
 
         // 删除 tag
-        Function("deleteTags") { (tag: [String]) in
-            var resp = ResponseMapper(data: [], remain: 0, error: "")
-            let semaphore = DispatchSemaphore(value: 0) // 使用 DispatchSemaphore 来同步等待异步操作完成
-            UMPushSwift.deleteTags(tag) { tags, remain, error in
-                // 将 tags 转换为 Swift 的 Set<String>，然后再转换为 [String]
-                if let tags = tags as? Set<String> {
-                    resp.data = Array(tags)
-                } else if let tags = tags as? NSSet {
-                    resp.data = tags.allObjects as? [String] ?? []
+        AsyncFunction("deleteTags") { (tags: [String], promise: Promise) in
+            UMPushSwift.deleteTags(tags) { _, _, error in
+                if let error = error {
+                    promise.reject(error)
                 } else {
-                    resp.data = []
+                    promise.resolve()
                 }
-                resp.remain = remain
-                resp.error = error?.localizedDescription ?? ""
-                semaphore.signal()
             }
-            semaphore.wait() // 等待异步操作完成
         }
     }
 }
