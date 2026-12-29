@@ -29,19 +29,21 @@ function withAppBuildGradleConfig(config) {
       'signingConfig signingConfigs.release',
     );
     // abi配置
-    contents = insertAfter(
-      contents,
-      'android {',
-      `
-    splits {
-        abi {
-            reset()
-            enable true
-            universalApk false
-            include "arm64-v8a"
-        }
-    }`,
-    );
+    if (process.env.CI) {
+      contents = insertAfter(
+        contents,
+        'android {',
+        `
+      splits {
+          abi {
+              reset()
+              enable true
+              universalApk false
+              include "arm64-v8a"
+          }
+      }`,
+      );
+    }
     // 保留指定语言，缩减包大小
     contents = insertAfter(
       contents,
