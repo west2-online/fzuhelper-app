@@ -125,6 +125,10 @@ request.interceptors.response.use(
         try {
           await LocalUser.login();
           config._authRetried = true;
+          if (config.headers) {
+            delete config.headers.Id;
+            delete config.headers.Cookies;
+          }
           return request(config);
         } catch (error: unknown) {
           console.log('relogin error:', error); // 此处可以控制台打印一下问题
